@@ -388,5 +388,102 @@ check('mensagem para o TI', CentralDb::MSG_SEM_TABELAS === 'Abra a tela Expediç
 check('nenhuma tabela exp_ criada', (int) v($vazio, "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = '$tmp'") === 0);
 $admin->exec("DROP DATABASE $tmp");
 
+// ════════════════════════════════════════════════════════════════
+echo "\n13. motivo_sem_rotas: uma causa só, com o número certo\n";
+$motivo = fn(PDO $db, int $quando) => (new Lancamentos($db, $quando))->estado()['motivo_sem_rotas'];
+AppConfig::update(['expedicao' => ['planta_id' => null, 'operador_id' => 1]]);   // o cenário 11 deixou a planta 1 escolhida
+resetCentral($admin);
+$db = computador($my, $agora);
+check('normal: null', $motivo($db, $agora) === null);
+
+AppConfig::update(['mysql' => ['enabled' => false]]);
+check('MySQL desligado: mysql', $motivo($db, $agora) === 'mysql');
+AppConfig::update(['mysql' => ['enabled' => true]]);
+
+// Antes do primeiro recebimento o motivo vem do estado do worker.
+$novo = freshDb('pc');
+$st = new SyncState($novo);
+check('sem recebimento e worker ainda não conectou: aguardando_primeira_carga', $motivo($novo, $agora) === 'aguardando_primeira_carga');
+$st->set('mysql_status', 'connected');
+check('conectado, recebendo pela primeira vez: aguardando_primeira_carga', $motivo($novo, $agora) === 'aguardando_primeira_carga');
+$st->set('mysql_status', 'error');
+check('erro no central sem nunca ter recebido: erro_banco', $motivo($novo, $agora) === 'erro_banco');
+$st->set('mysql_status', 'disconnected');
+check('sem conexão sem nunca ter recebido: erro_banco', $motivo($novo, $agora) === 'erro_banco');
+$st->set('mysql_status', 'schema_missing');
+check('faltam tabelas: sem_tabelas', $motivo($novo, $agora) === 'sem_tabelas');
+
+// Usuário do MySQL sem CREATE: o worker de verdade (--once) marca schema_missing.
+$pwNoCreate = bin2hex(random_bytes(12));
+$admin->exec("DROP USER IF EXISTS 'le_nocreate'@'127.0.0.1'");
+$admin->exec("CREATE USER 'le_nocreate'@'127.0.0.1' IDENTIFIED BY '$pwNoCreate'");
+foreach (['GRANT SELECT ON %s.planta', 'GRANT SELECT ON %s.operador', 'GRANT SELECT ON %s.cliente', 'GRANT SELECT ON %s.exp_rota_programacao',
+          'GRANT SELECT, INSERT, UPDATE, DELETE ON %s.exp_agenda', 'GRANT SELECT, INSERT ON %s.exp_expedicao', 'GRANT INSERT ON %s.exp_auditoria',
+          'GRANT SELECT, INSERT ON %s.lp_sync_applied_ops'] as $g) {
+    $admin->exec(sprintf($g, $dbName) . " TO 'le_nocreate'@'127.0.0.1'");
+}
+limparCentral($admin); semear($admin);   // sem lp_sync_applied_ops
+$semCreate = freshDb('pc');
+$pathSC = $semCreate->query('PRAGMA database_list')->fetch()['file'];
+$semCreate = null; Database::reset(null);
+AppConfig::update(['mysql' => ['user' => 'le_nocreate', 'password' => $pwNoCreate]]);
+$env = getenv(); $env['LE_DB_PATH'] = $pathSC;
+$p = proc_open([PHP_BINARY, realpath(__DIR__ . '/../Services/Sync/worker.php'), '--once'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, $env);
+$out = stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);
+proc_close($p);
+AppConfig::update(['mysql' => ['user' => $mysqlCfg['user'], 'password' => $mysqlCfg['password']]]);
+$admin->exec("DROP USER 'le_nocreate'@'127.0.0.1'");
+$semCreate = Database::open($pathSC);
+$stSC = new SyncState($semCreate);
+check('worker sem CREATE: mysql_status = schema_missing', $stSC->get('mysql_status') === 'schema_missing', ($stSC->get('mysql_status') ?? 'null') . ' ' . $out);
+check('último erro explica a permissão CREATE', str_contains((string) $stSC->get('last_error'), 'lp_sync_applied_ops'), (string) $stSC->get('last_error'));
+check('worker sem CREATE: motivo sem_tabelas', $motivo($semCreate, $agora) === 'sem_tabelas');
+check('senha do usuário de teste fora do sync.log', !str_contains((string) @file_get_contents(AppConfig::logPath('sync.log')), $pwNoCreate));
+Database::reset(null);
+
+// Depois do primeiro recebimento: dados do central.
+limparCentral($admin);
+$admin->exec("INSERT INTO operador (id, nome) VALUES (1, 'JOÃO')");
+check('nenhuma planta no central: sem_planta', $motivo(computador($my, $agora), $agora) === 'sem_planta');
+
+resetCentral($admin);
+$admin->exec("INSERT INTO planta (id, codigo, nome, agenda_inicio, ativo) VALUES (2, 'VGD', 'Várzea Grande', '2026-01-01', 1)");
+$db = computador($my, $agora);
+check('duas plantas ativas, nenhuma escolhida: escolher_planta', $motivo($db, $agora) === 'escolher_planta');
+AppConfig::update(['expedicao' => ['planta_id' => 2]]);
+check('planta escolhida sem programação: sem_programacao', $motivo($db, $agora) === 'sem_programacao');
+$admin->exec('UPDATE planta SET ativo = 0 WHERE id = 2');
+(new ExpedicaoSync($db, $my(), $agora))->pull();
+check('planta escolhida foi desativada: escolher_planta (a escolha não vira automática)',
+      $motivo($db, $agora) === 'escolher_planta');
+AppConfig::update(['expedicao' => ['planta_id' => null]]);
+check('voltou a uma planta ativa: null', $motivo($db, $agora) === null);
+
+AppConfig::update(['expedicao' => ['operador_id' => null]]);
+check('operador não escolhido: operador', $motivo($db, $agora) === 'operador');
+AppConfig::update(['expedicao' => ['operador_id' => 1]]);
+
+resetCentral($admin);
+$admin->exec('UPDATE exp_rota_programacao SET ativo = 0');
+check('programação toda inativa: sem_programacao', $motivo(computador($my, $agora), $agora) === 'sem_programacao');
+
+resetCentral($admin);
+$admin->exec('DELETE FROM exp_rota_programacao WHERE dia_semana = 1');   // $D é segunda-feira
+$db = computador($my, $agora);
+check('há programação, mas não para segunda: sem_rota_hoje', $motivo($db, $agora) === 'sem_rota_hoje');
+$si = (new Lancamentos($db, $agora))->situacao();
+check('situação para o TI: planta, itens e rotas de hoje', ($si['planta']['id'] ?? null) === 1 && $si['itens_programacao'] === 30 && $si['rotas_hoje'] === 0 && $si['dia_semana'] === 1,
+      json_encode($si, JSON_UNESCAPED_UNICODE));
+
+// Últimos lançamentos com a situação verdadeira.
+resetCentral($admin);
+$db = computador($my, $agora);
+$r1 = rota((new Lancamentos($db, $agora))->estado(), '1961011');
+(new Lancamentos($db, $agora))->lancar(cliente($r1, 'HEMOCENTRO')['programacao_id'], $D, '45');
+$db->exec("UPDATE expedicao SET status_envio = 'conflito'");
+$rec = (new Lancamentos($db, $agora))->estado()['recentes'];
+check('recentes devolve status_envio (conflito)', ($rec[0]['status_envio'] ?? null) === 'conflito', json_encode($rec));
+check('nao_enviados conta só aguardando', (new Lancamentos($db, $agora))->estado()['nao_enviados'] === 0);
+
 limparCentral($admin);
 done();

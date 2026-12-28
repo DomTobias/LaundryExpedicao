@@ -86,6 +86,11 @@ check('Host externo recusado (DNS rebinding)', req($port, 'GET', '/home', $cooki
 $cfgPc = '{"planta_id":null,"operador_id":null,"computador_nome":"Teste segurança","peso_max_pergunta":2000}';
 check('escrita com Origin externo recusada', req($port, 'POST', '/api/expedicao/config', $cookie + ['Origin' => 'http://evil.example'], $cfgPc)['code'] === 403);
 check('desfazer com Origin externo recusado', req($port, 'POST', '/api/expedicao/desfazer', $cookie + ['Origin' => 'http://evil.example'], '{"uuid":"00000000-0000-4000-8000-000000000000"}')['code'] === 403);
+check('atualizar rotas sem token recusado (403)', req($port, 'POST', '/api/expedicao/atualizar')['code'] === 403);
+check('atualizar rotas com Origin externo recusado', req($port, 'POST', '/api/expedicao/atualizar', $cookie + ['Origin' => 'http://evil.example'])['code'] === 403);
+check('atualizar rotas com Origin próprio aceito', req($port, 'POST', '/api/expedicao/atualizar', $cookie + ['Origin' => "http://127.0.0.1:$port"])['code'] === 200);
+$e = json_decode(req($port, 'GET', '/api/expedicao/estado', $cookie)['body'], true);
+check('estado traz motivo_sem_rotas (sem MySQL: mysql)', ($e['motivo_sem_rotas'] ?? null) === 'mysql', json_encode($e['motivo_sem_rotas'] ?? null));
 check('escrita com Origin próprio aceita', req($port, 'POST', '/api/expedicao/config', $cookie + ['Origin' => "http://127.0.0.1:$port"], $cfgPc)['code'] === 200);
 
 echo "Arquivos internos não são servidos\n";

@@ -40,6 +40,14 @@ depois da resposta de sucesso do SQLite**. Falha → "Não salvou. Toque de novo
 cliente mantidos. Toque duplo: o cliente fica bloqueado enquanto grava, e o índice único local
 recusa o segundo de qualquer forma.
 
+Sem rotas: `estado` devolve `motivo_sem_rotas` (`Lancamentos::motivoSemRotas`, uma causa só, na
+ordem mysql → sem_tabelas → erro_banco → aguardando_primeira_carga → sem_planta → escolher_planta →
+operador → sem_programacao → sem_rota_hoje). Antes do primeiro recebimento o motivo vem do
+`mysql_status` do worker; depois, da cópia local. A tela traduz em frase curta + código (README).
+Enquanto não houver uma resposta válida de `estado`, o OK fica desligado; se uma atualização falhar
+depois, as rotas já mostradas ficam. `POST /api/expedicao/atualizar` liga `force_sync` (botão
+*Atualizar rotas agora*). Sair: `exit_app` do launcher, com confirmação (Enter e Esc = Não).
+
 Peso: exibido com vírgula, enviado ao PHP como texto e convertido por `Regras::peso`
 ("1.234,5" = 1234.5), no máximo 2 casas, maior que zero e até 50.000 kg. Datas e horas vêm
 sempre do PHP local (`date()`, fuso do Windows) — nunca de `toISOString()` (UTC).

@@ -1,5 +1,5 @@
 <#
-  capturas.ps1 — gera as capturas das telas com os dados de exemplo (?demo=), em 1024x680 e 1366x768.
+  capturas.ps1 — gera as capturas das telas com os dados de exemplo (?demo=), em 1024x680, 1366x768 e 1920x1080.
 
   Pré-requisito: servidor de desenvolvimento rodando (dev.ps1 -Browser, ou php -S 127.0.0.1:8098 -t . router.php).
   Uso: powershell -ExecutionPolicy Bypass -File desktop\scripts\capturas.ps1 [-Base http://127.0.0.1:8098]
@@ -26,18 +26,28 @@ $telas = [ordered]@{
     '11-falta-configurar'    = 'demo=config'
     '12-sem-rotas'           = 'demo=semrota'
     '13-madrugada-rotas'     = 'demo=madrugada&peso=60&passo=2'
+    '14-rotas-17'            = 'demo=17&peso=120,5&passo=2'
+    '15-clientes-25'         = "demo=17&peso=120,5&passo=3&rota=$((Get-Date).ToString('yyyy-MM-dd'))%7C1961011"
+    '16-carregando'          = 'demo=carregando'
+    '17-nao-abriu-rotas'     = 'demo=falhou'
+    '18-falta-mysql'         = 'demo=m-mysql'
+    '19-nao-importadas'      = 'demo=m-sem_planta'
+    '20-sem-programacao'     = 'demo=m-sem_programacao'
+    '21-sair'                = 'demo=1&peso=120,5&modal=sair'
+    '22-conflito-erro'       = 'demo=conflito'
 }
 $perfil = Join-Path $env:TEMP "le-capturas-$PID"
 # O navegador escreve avisos no stderr: não é erro.
 $ErrorActionPreference = 'Continue'
-foreach ($tam in '1024x680', '1366x768') {
+foreach ($tam in '1024x680', '1366x768', '1920x1080') {
     $w, $h = $tam -split 'x'
     $dir = Join-Path $project "docs\capturas\$tam"
     New-Item -ItemType Directory -Force $dir | Out-Null
     foreach ($nome in $telas.Keys) {
         $out = Join-Path $dir "$nome.png"
         $url = "$Base/home?$($telas[$nome])"
-        & $browser --headless=new --disable-gpu --hide-scrollbars --force-device-scale-factor=1 "--user-data-dir=$perfil" `
+        # Sem --hide-scrollbars: a barra de rolagem faz parte do que o operador vê.
+        & $browser --headless=new --disable-gpu --force-device-scale-factor=1 "--user-data-dir=$perfil" `
             "--window-size=$w,$h" --virtual-time-budget=4000 "--screenshot=$out" $url 2>$null | Out-Null
         Write-Host "$tam  $nome"
     }

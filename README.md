@@ -55,8 +55,27 @@ planilha de rotas (define `planta.agenda_inicio`). Sem as tabelas, as configura�
 **nunca** cria nem altera tabelas `exp_*`.
 
 A tela de configurações também mostra: última atualização das rotas, diferença do relógio para o
-servidor (alerta acima de 5 minutos), lançamentos aguardando envio, com erro e em conflito,
-**Tentar sincronizar novamente**, backups e o botão **Sair do aplicativo**.
+servidor (alerta acima de 5 minutos), planta em uso, itens de programação, rotas de hoje, a causa
+e a solução quando a tela do operador está bloqueada, lançamentos aguardando envio, com erro e em
+conflito, **Atualizar rotas agora**, **Tentar sincronizar novamente**, backups e o botão
+**Sair do aplicativo**.
+
+### Códigos na tela do operador
+
+Quando não há rotas para mostrar, a tela diz uma frase curta e, embaixo, um código para o TI:
+
+| Código | Frase na tela | Causa | O que fazer |
+|---|---|---|---|
+| `MYSQL` | Falta configurar. Chame o TI. | Banco central não configurado, ou *Enviar e receber dados do banco central* desmarcado | Preencher o quadro *Banco central*, marcar a caixa e salvar |
+| `SEM-TABELAS` | Falta configurar. Chame o TI. | Faltam tabelas `exp_*`, ou o usuário não tem `CREATE` em `lp_sync_applied_ops` | Abrir a tela Expedição no LaundryControl; conferir as permissões abaixo |
+| `ERRO-BANCO` | Falta configurar. Chame o TI. | O central não respondeu ou recusou, e as rotas nunca chegaram | Ver *Último erro*; **Testar conexão** |
+| (sem código) | Carregando as rotas… | Primeiro recebimento em andamento | Aguardar |
+| `SEM-PLANTA` | As rotas ainda não foram importadas. Chame o líder. | Nenhuma planta ativa no central | Importar a planilha em LaundryControl → Expedição → Rotas |
+| `ESCOLHER-PLANTA` | Falta configurar. Chame o TI. | Duas ou mais plantas ativas sem escolha, ou a escolhida foi desativada | Escolher a planta em *Este computador* |
+| `OPERADOR` | Falta configurar. Chame o TI. | Operador não escolhido ou removido | Escolher o operador em *Este computador* |
+| `SEM-PROGRAMACAO` | As rotas ainda não foram importadas. Chame o líder. | A planta não tem programação ativa | Importar a planilha em LaundryControl → Expedição → Rotas |
+| `SEM-ROTA-HOJE` | Nenhuma rota para hoje. Chame o líder. | Há programação, mas não para este dia da semana | Conferir a planilha |
+| `ESTADO-FALHOU` | Não consegui abrir as rotas. Chame o TI. | O servidor local do aplicativo não respondeu | Fechar e abrir o aplicativo; ver `logs\php-server.log` |
 
 ## Permissões do usuário MySQL
 
@@ -100,7 +119,11 @@ no LaundryControl. `GET_LOCK` (usado na geração da agenda) não exige permiss�
   ou *Chame o TI* (erro, serviço parado ou falta configurar).
 - **Envio:** cada lançamento é enviado 60 segundos depois do toque (prazo do Desfazer), um por vez.
   A programação e a situação do dia são recebidas a cada 30 segundos.
-- **"Nenhuma rota para hoje. Chame o líder."** — não há programação para hoje nesta planta.
+- **Sem rotas na tela:** a frase e o código dizem o motivo (veja *Códigos na tela do operador*).
+- **Sair:** botão no canto superior direito da tela do peso. Lançamentos ainda não enviados ficam
+  salvos e são enviados quando o aplicativo abrir de novo.
+- **Últimos lançamentos:** ✓ para aguardando e enviado; em âmbar, *Já lançado por outro. Não valeu.*
+  (conflito) ou *Chame o TI.* (erro).
 
 ## Dados no computador
 

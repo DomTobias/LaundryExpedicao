@@ -142,6 +142,113 @@ try {
   } else check('há rota com cliente pronto para testar o aviso', false);
 
   check('nenhum alert/confirm/prompt no código da tela', await js(`fetch('/Views/expedicao/expedicao.js').then(r => r.text()).then(t => !/\\b(alert|confirm|prompt)\\s*\\(/.test(t))`));
+
+  // ════════════════════════════════════════════════════════════════
+  //  Com dados de exemplo (?demo=, só no servidor de desenvolvimento)
+  // ════════════════════════════════════════════════════════════════
+  const abrir = async (q, w = 1024, h = 680) => {
+    await cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
+    await cdp('Page.navigate', { url: `${BASE}/home?${q}` });
+    await cdp('Page.bringToFront');   // sem isso a aba headless pode ficar sem quadros (animação e evento de rolagem parados)
+    await espera(300);
+    await ate(`document.readyState === 'complete' && !!window.LE`);
+    // ?demo=carregando nunca responde: espera no máximo 1,5 s.
+    await js(`Promise.race([window.LE.pronto, new Promise(r => setTimeout(r, 1500))])`);
+    await espera(400);
+  };
+  const temDemo = await js(`fetch('/Views/expedicao/demo.js').then(r => r.ok)`);
+  if (!temDemo) check('demo.js disponível (servidor de desenvolvimento)', false, 'rode com php -S na pasta do projeto');
+  else {
+    // Cartão cortado = algum conteúdo passa da borda do cartão.
+    const CORTADOS = grade => `[...document.querySelectorAll('#${grade} .pi-card')].filter(c => {
+        const r = c.getBoundingClientRect();
+        return c.scrollHeight > c.clientHeight + 1 || [...c.querySelectorAll('*')].some(e => { const q = e.getBoundingClientRect(); return q.height > 0 && (q.bottom > r.bottom + 0.5 || q.top < r.top - 0.5); });
+      }).length`;
+    const hoje = await js(`(() => { const d = new Date(), p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); })()`);
+    console.log('\nCom 17 rotas e 25 clientes (dados de exemplo)');
+    for (const [w, h] of [[1024, 680], [1366, 768], [1920, 1080]]) {
+      await abrir('demo=17&peso=120,5&passo=2', w, h);
+      const n = await js(`document.querySelectorAll('#rotas .pi-card').length`);
+      check(`${w}x${h}: 17 rotas, nenhum cartão cortado`, n === 17 && await js(CORTADOS('rotas')) === 0, `cartões ${n}, cortados ${await js(CORTADOS('rotas'))}`);
+      const sobre = await js(`(() => { const g = document.querySelector('#rotas').getBoundingClientRect(); return ['status', 'engrenagem'].map(id => document.getElementById(id)).filter(e => e && !e.hidden && e.getBoundingClientRect().top < g.bottom - 1).map(e => e.id + ' topo ' + Math.round(e.getBoundingClientRect().top) + ' < lista ' + Math.round(g.bottom) + ' (janela ' + innerHeight + ')'); })()`);
+      check(`${w}x${h}: indicador e engrenagem fora da lista`, sobre.length === 0, JSON.stringify(sobre));
+      await abrir(`demo=17&peso=120,5&passo=3&rota=${encodeURIComponent(hoje + '|1961011')}`, w, h);
+      const nc = await js(`document.querySelectorAll('#clientes .pi-card').length`);
+      check(`${w}x${h}: 25 clientes, nenhum cartão cortado`, nc === 25 && await js(CORTADOS('clientes')) === 0, `cartões ${nc}, cortados ${await js(CORTADOS('clientes'))}`);
+    }
+    await abrir('demo=17&peso=120,5&passo=2');
+    await js(`document.querySelector('#rotas').style.gridAutoRows = 'auto'`);
+    check('o teste de corte acusa o defeito antigo (sem max-content)', await js(CORTADOS('rotas')) > 0);
+    await js(`document.querySelector('#rotas').style.gridAutoRows = ''`);
+    check('"Mais rotas abaixo" aparece com a lista rolável', await js(`!document.querySelector('#maisRotas').hidden`));
+    await js(`(() => { const g = document.querySelector('#rotas'); g.scrollTop = g.scrollHeight; })()`);
+    await espera(200);
+    check('"Mais rotas abaixo" some no fim da lista', await js(`document.querySelector('#maisRotas').hidden`), await js(`(() => { const g = document.querySelector('#rotas'); return JSON.stringify({ st: g.scrollTop, sh: g.scrollHeight, ch: g.clientHeight }); })()`));
+    await js(`document.querySelector('#rotas').scrollTop = 150`);
+    const antesTopo = await js(`document.querySelector('#rotas').scrollTop`);
+    await espera(5600);   // passa uma atualização (5 s)
+    check('rolagem mantida após a atualização de 5 s', await js(`document.querySelector('#rotas').scrollTop`) === antesTopo && antesTopo > 0, `antes ${antesTopo}, depois ${await js(`document.querySelector('#rotas').scrollTop`)}`);
+
+    console.log('\nSem rotas: a tela diz o motivo');
+    await abrir('demo=falhou');
+    for (const k of '120') await tecla(k);
+    await tecla('Enter');
+    check('/estado com erro 500: OK desligado e não sai do passo 1', await js(`document.querySelector('#btnOk').disabled && document.querySelector('#passo1').classList.contains('ativo') && document.querySelector('#teclado').hidden`));
+    check('/estado com erro 500: "Não consegui abrir as rotas. Chame o TI."', await js(`document.querySelector('#bloqueioTitulo').textContent === 'Não consegui abrir as rotas.' && document.querySelector('#bloqueioTexto').textContent === 'Chame o TI.' && document.querySelector('#bloqueioCodigo').textContent === 'Código: ESTADO-FALHOU'`));
+    check('/estado com erro 500: rodapé não diz "Tudo certo"', await js(`document.querySelector('#status').hidden || document.querySelector('#statusTexto').textContent !== 'Tudo certo'`));
+    await abrir('demo=carregando');
+    check('sem resposta ainda: "Carregando as rotas…" e OK desligado', await js(`document.querySelector('#bloqueioTitulo').textContent === 'Carregando as rotas…' && document.querySelector('#btnOk').disabled`));
+    check('sem resposta ainda: rodapé não diz "Tudo certo"', await js(`document.querySelector('#status').hidden`));
+    const esperado = {
+      mysql: ['Falta configurar.', 'Chame o TI.', 'MYSQL'], sem_tabelas: ['Falta configurar.', 'Chame o TI.', 'SEM-TABELAS'],
+      erro_banco: ['Falta configurar.', 'Chame o TI.', 'ERRO-BANCO'], aguardando_primeira_carga: ['Carregando as rotas…', '', ''],
+      sem_planta: ['As rotas ainda não foram importadas.', 'Chame o líder.', 'SEM-PLANTA'],
+      escolher_planta: ['Falta configurar.', 'Chame o TI.', 'ESCOLHER-PLANTA'], operador: ['Falta configurar.', 'Chame o TI.', 'OPERADOR'],
+      sem_programacao: ['As rotas ainda não foram importadas.', 'Chame o líder.', 'SEM-PROGRAMACAO'],
+      sem_rota_hoje: ['Nenhuma rota para hoje.', 'Chame o líder.', 'SEM-ROTA-HOJE'],
+    };
+    for (const [m, [t, s, c]] of Object.entries(esperado)) {
+      await abrir(`demo=m-${m}`);
+      const v = await js(`[document.querySelector('#bloqueioTitulo').textContent, document.querySelector('#bloqueioTexto').hidden ? '' : document.querySelector('#bloqueioTexto').textContent, document.querySelector('#bloqueioCodigo').hidden ? '' : document.querySelector('#bloqueioCodigo').textContent.replace('Código: ', ''), document.querySelector('#btnOk').disabled, document.querySelector('#status').hidden ? '' : document.querySelector('#statusTexto').textContent]`);
+      check(`${m}: "${t} ${s}"${c ? ' Código: ' + c : ''}, OK desligado, sem "Tudo certo"`, v[0] === t && v[1] === s && v[2] === c && v[3] === true && v[4] !== 'Tudo certo', JSON.stringify(v));
+    }
+
+    console.log('\nBotão Sair');
+    await abrir('demo=m-sem_rota_hoje');
+    check('Sair aparece com a tela bloqueada', await js(`(() => { const b = document.querySelector('#btnSair'); const r = b.getBoundingClientRect(); return r.width >= 64 && r.height >= 64 && r.right > innerWidth - 120 && r.top < 80; })()`));
+    await abrir('demo=1&peso=12');
+    const modalSair = `document.querySelector('#modal').classList.contains('open') && document.querySelector('#modalTitulo').textContent === 'Sair do aplicativo?'`;
+    for (const k of ['Enter', 'Escape']) {
+      await toque('#btnSair');
+      await ate(modalSair);
+      check(`Sair: confirmação mostra os 2 não enviados`, await js(`document.querySelector('#modalTexto').textContent.startsWith('2 lançamentos ainda não foram enviados.')`));
+      await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code: k, windowsVirtualKeyCode: k === 'Enter' ? 13 : 27 });
+      await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code: k, windowsVirtualKeyCode: k === 'Enter' ? 13 : 27 });
+      check(`Sair: ${k} = "Não" (fecha e fica no passo 1 com o peso)`, await ate(`!document.querySelector('#modal').classList.contains('open')`) && await js(`document.querySelector('#passo1').classList.contains('ativo') && document.querySelector('#pesoVal').textContent === '12'`));
+    }
+    await toque('#btnSair'); await ate(modalSair);
+    await js(`[...document.querySelectorAll('#modalAcoes button')].find(b => b.textContent === 'Não').click()`);
+    check('Sair: "Não" fecha', await ate(`!document.querySelector('#modal').classList.contains('open')`));
+    await toque('#btnSair'); await ate(modalSair);
+    await js(`[...document.querySelectorAll('#modalAcoes button')].find(b => b.textContent === 'Sim, sair').click()`);
+    check('Sair: "Sim, sair" no navegador mostra aviso em vez de falhar', await ate(`document.querySelector('#modalTitulo').textContent === 'Aqui é o navegador.'`));
+    await tecla('Enter');
+    check('Enter nos outros modais continua no botão principal (aviso fecha)', await ate(`!document.querySelector('#modal').classList.contains('open')`));
+    await abrir('demo=1&peso=2500');
+    await tecla('Enter'); await ate(`document.querySelector('#modal').classList.contains('open')`);
+    await tecla('Enter');
+    check('"Está certo?": Enter continua sendo "Sim" (vai para a rota)', await ate(`document.querySelector('#passo2').classList.contains('ativo')`));
+    await abrir('demo=1&peso=10&passo=2');
+    check('Sair não aparece no passo 2', await js(`document.querySelector('#btnSair').getBoundingClientRect().width === 0`));
+
+    console.log('\nÚltimos lançamentos');
+    await abrir('demo=conflito');
+    const recs = await js(`[...document.querySelectorAll('#recentes .rec')].map(li => [li.classList.contains('alerta'), li.querySelector('.rec-ic').textContent, li.querySelector('.rec-hora').textContent])`);
+    check('aguardando com ✓', recs[0] && !recs[0][0] && recs[0][1] === '✓', JSON.stringify(recs[0]));
+    check('conflito em âmbar com "Já lançado por outro. Não valeu."', recs[1] && recs[1][0] && recs[1][1] === '!' && recs[1][2].includes('Já lançado por outro. Não valeu.'), JSON.stringify(recs[1]));
+    check('erro em âmbar com "Chame o TI."', recs[2] && recs[2][0] && recs[2][1] === '!' && recs[2][2].includes('Chame o TI.'), JSON.stringify(recs[2]));
+  }
+  check('HTML inicial não traz "Tudo certo" escrito', await js(`fetch('/home').then(r => r.text()).then(t => !t.includes('Tudo certo') && /id="status"[^>]*hidden/.test(t))`));
 } catch (e) {
   falha++; console.log('  [FALHA] ' + e.message);
 } finally {
