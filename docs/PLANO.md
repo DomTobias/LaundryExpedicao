@@ -56,4 +56,4 @@ Etapas 1 a 5 concluídas, com commits locais e sem push. O resultado de cada tes
 - `tests/ExpedicaoTest.php`, contra o MySQL de teste: passou, cobrindo os casos obrigatórios do prompt.
 - `tests/ui/fluxo.mjs`, a tela num navegador headless: passou.
 - O fluxo também foi exercitado ao vivo, com servidor e worker reais, queda e volta do MySQL de teste, e o executável de release com o PHP do pacote (DPAPI).
-- **Não testado:** instalar e desinstalar ao lado do LaundryProduction. Exige administrador (UAC), e o roteiro está pronto em `desktop/scripts/teste-instalacao.ps1`.
+- Instalar e desinstalar ao lado do LaundryProduction 1.1.0: `desktop/scripts/teste-instalacao.ps1`, rodado como administrador pelo usuário em 2026-12-28, aprovado.
