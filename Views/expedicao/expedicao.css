@@ -62,6 +62,14 @@ button:disabled { cursor: default; }
   text-align: center; line-height: 1.15;
 }
 
+/* Nome do aplicativo, discreto, em todas as telas (não confundir com o SCANOUT) */
+.marca { font-size: 18px; font-weight: 700; color: var(--text-secondary); line-height: 1.2; }
+.marca small { display: block; font-size: 18px; font-weight: 500; }
+#passo1 > .marca { position: absolute; top: 6px; left: 28px; }
+#passo4 > .marca { position: absolute; top: 24px; left: 28px; color: #fff; }
+.meio { text-align: center; min-width: 0; }
+.rota-linha { font-size: 20px; font-weight: 600; color: var(--text-secondary); }
+
 /* Cartão base (add_pesagem.css .outer-card) */
 .outer-card {
   background: var(--surface);
@@ -247,14 +255,18 @@ button:disabled { cursor: default; }
 .pi-icon img, .pi-icon svg { width: 30px; height: 30px; }
 .pi-text { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }
 .pi-text strong {
-  font-size: 22px; font-weight: 700; line-height: 1.2;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  font-size: 22px; font-weight: 700; line-height: 1.2;   /* nome inteiro, sem "…" */
   word-break: break-word;
 }
 .pi-text span { font-size: 18px; color: var(--text-secondary); }
 .pi-text .linha { display: flex; gap: 14px; flex-wrap: wrap; }
 
-/* Rota */
+/* Rota: código em destaque, saída e nome (o operador reconhece pelos dois) */
+.rota-topo { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.pi-text .rota-cod { font-family: 'JetBrains Mono', monospace; font-size: 26px; font-weight: 700; color: var(--text-primary); }
+.pi-text .rota-saida { white-space: nowrap; }
+.pi-card.pronto .pi-text .rota-cod { color: var(--ok-text); font-weight: 700; }
+.pi-text .etiqueta { color: #92400E; }
 .pi-card.rota.ultima { border-color: var(--teal); border-width: 4px; padding: 14px 16px; }
 .etiqueta {
   align-self: flex-start; font-size: 18px; font-weight: 700;
@@ -282,15 +294,13 @@ button:disabled { cursor: default; }
 
 /* Passos 2 e 3: o rodapé (indicador, engrenagem, contagem) fica abaixo da lista, nunca sobre ela. */
 #passo2, #passo3 { padding-bottom: 76px; }
-.mais-abaixo {
-  position: absolute; right: 92px; bottom: 16px; z-index: 40;
-  height: 48px; padding: 0 20px; border-radius: 999px;
-  background: var(--surface); border: 2px solid var(--teal); color: var(--teal-dd);
-  display: inline-flex; align-items: center; gap: 8px;
-  font-size: 20px; font-weight: 700; pointer-events: none;
-  box-shadow: 0 2px 8px rgba(0,0,0,.08);
-}
-.mais-abaixo svg { width: 22px; height: 22px; }
+/* Lista + setas grandes de rolagem à direita (toque), como no SCANOUT. */
+.lista { flex: 1; min-height: 0; display: flex; gap: 12px; }
+.setas { width: 72px; display: flex; flex-direction: column; gap: 12px; padding: 4px 0 12px; }
+.setas button { flex: 1; max-height: 220px; border: none; border-radius: 16px; background: var(--teal); color: #fff; touch-action: manipulation; }
+.setas button:active:not(:disabled) { background: var(--teal-d); }
+.setas button:disabled { background: #D1D5DB; color: #6B7280; }
+.setas svg { width: 40px; height: 40px; }
 
 .rodape-dica { font-size: 20px; color: var(--text-secondary); text-align: center; padding-top: 10px; }
 
@@ -320,6 +330,7 @@ button:disabled { cursor: default; }
 .salvo-peso { font-family: 'JetBrains Mono', monospace; font-size: 72px; font-weight: 700; line-height: 1.1; }
 .salvo-cliente { font-size: 34px; font-weight: 700; max-width: 90vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .salvo-rota { font-size: 24px; opacity: .92; }
+.salvo-scanout { font-size: 22px; font-weight: 600; margin-top: 10px; }
 .salvo-acoes { display: flex; gap: 18px; margin-top: 18px; align-items: center; }
 .btn-proximo {
   height: 96px; padding: 0 56px; border-radius: 20px; border: none;

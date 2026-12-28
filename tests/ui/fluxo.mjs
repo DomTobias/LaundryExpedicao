@@ -98,6 +98,7 @@ try {
   const seg = (Date.now() - t0) / 1000;
   // O script só confere que o fluxo cabe em 4 ações (peso, OK, rota, cliente); o tempo de uma pessoa nova não se mede assim.
   check(`lançamento em 4 ações (peso, OK, rota, cliente), ${seg.toFixed(1)} s sem espera da tela`, seg < 10);
+  check('Salvo! mostra o código da rota (servidor real)', await js(`/^ROTA: \\d{7} - .+/.test(document.querySelector('#p4Rota').textContent)`));
   check('Salvo! mostra peso e cliente', await js(`document.querySelector('#p4Peso').textContent === '35,75 kg' && document.querySelector('#p4Cliente').textContent === window.__nome`));
   const novos = await js(`fetch('/api/expedicao/estado').then(r => r.json()).then(e => { const n = e.recentes.filter(x => !window.__antes.includes(x.uuid)); window.__novo = n[0]?.uuid; return n.map(x => x.cliente); })`);
   check('toque duplo gerou um lançamento só', novos.length === 1 && novos[0] === await js('window.__nome'), JSON.stringify(novos));
@@ -180,14 +181,30 @@ try {
     await js(`document.querySelector('#rotas').style.gridAutoRows = 'auto'`);
     check('o teste de corte acusa o defeito antigo (sem max-content)', await js(CORTADOS('rotas')) > 0);
     await js(`document.querySelector('#rotas').style.gridAutoRows = ''`);
-    check('"Mais rotas abaixo" aparece com a lista rolável', await js(`!document.querySelector('#maisRotas').hidden`));
+    const setas = `[...document.querySelectorAll('#passo2 .setas button')].map(b => b.disabled)`;
+    check('no começo da lista: seta de subir cinza, de descer ligada', JSON.stringify(await js(setas)) === '[true,false]');
+    await toque('#passo2 .setas button[data-sentido="1"]');
+    check('toque na seta desce a lista', await ate(`document.querySelector('#rotas').scrollTop > 100`));
     await js(`(() => { const g = document.querySelector('#rotas'); g.scrollTop = g.scrollHeight; })()`);
-    await espera(200);
-    check('"Mais rotas abaixo" some no fim da lista', await js(`document.querySelector('#maisRotas').hidden`), await js(`(() => { const g = document.querySelector('#rotas'); return JSON.stringify({ st: g.scrollTop, sh: g.scrollHeight, ch: g.clientHeight }); })()`));
+    check('no fim da lista: seta de descer cinza, de subir ligada', await ate(`JSON.stringify(${setas}) === '[false,true]'`));
     await js(`document.querySelector('#rotas').scrollTop = 150`);
     const antesTopo = await js(`document.querySelector('#rotas').scrollTop`);
     await espera(5600);   // passa uma atualização (5 s)
     check('rolagem mantida após a atualização de 5 s', await js(`document.querySelector('#rotas').scrollTop`) === antesTopo && antesTopo > 0, `antes ${antesTopo}, depois ${await js(`document.querySelector('#rotas').scrollTop`)}`);
+
+    console.log('\nMesma forma do SCANOUT');
+    await abrir('demo=17&peso=120,5&passo=2');
+    check('todo cartão de rota tem código, saída e nome', await js(`[...document.querySelectorAll('#rotas .pi-card')].every(c => /^\\d{7}$/.test(c.querySelector('.rota-cod').textContent) && /^Saída \\d\\d:\\d\\d$/.test(c.querySelector('.rota-saida').textContent) && c.querySelector('strong').textContent)`));
+    check('Voltar no canto direito', await js(`document.querySelector('#passo2 .btn-voltar').getBoundingClientRect().right > innerWidth - 60`));
+    for (const [q, passo] of [['peso=12', 1], ['peso=12&passo=2', 2], ['peso=12&passo=3', 3], ['passo=4', 4]]) {
+      await abrir('demo=17&' + q);
+      check(`passo ${passo}: mostra "LaundryExpedição", botões de 64 px ou mais e sem rolagem da página`, await js(`(() => { const a = document.querySelector('.passo.ativo'); return a.id === 'passo${passo}' && a.querySelector('.marca').textContent.startsWith('LaundryExpedição') && [...a.querySelectorAll('button')].every(b => { const r = b.getBoundingClientRect(); return !r.height || (r.height >= 64 && r.width >= 64); }) && document.documentElement.scrollHeight <= innerHeight; })()`));
+      if (passo === 1) check('pergunta o peso líquido e avisa do SCANOUT', await js(`document.querySelector('#t1').textContent === 'Qual é o peso líquido?' && document.querySelector('#passo1 .marca').textContent.includes('Não finaliza no SCANOUT')`));
+      if (passo === 3) check('linha da rota igual à do SCANOUT', await js(`/^ROTA: 1961022 (DOMINGO|SEGUNDA|TERÇA|QUARTA|QUINTA|SEXTA|SÁBADO) 09:00 - HP CENTRO T1$/.test(document.querySelector('#p3Rota').textContent)`));
+      if (passo === 4) check('Salvo! mostra código e nome da rota e o aviso', await js(`document.querySelector('#p4Rota').textContent === 'ROTA: 1961022 - HP CENTRO T1' && document.querySelector('.salvo-scanout').textContent === 'Isto não finaliza o documento no SCANOUT.'`));
+    }
+    await abrir('demo=amanha&peso=12&passo=2');
+    check('rotas de amanhã no fim, com etiqueta', await js(`(() => { const e = [...document.querySelectorAll('#rotas .pi-card')].map(c => c.querySelector('.etiqueta')?.textContent || ''); return e.length === 10 && e.slice(0, 6).every(x => !x) && e.slice(6).every(x => x === 'Saída de amanhã'); })()`));
 
     console.log('\nSem rotas: a tela diz o motivo');
     await abrir('demo=falhou');

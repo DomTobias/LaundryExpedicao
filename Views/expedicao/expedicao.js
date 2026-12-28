@@ -21,6 +21,8 @@
   const $  = id => document.getElementById(id);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmtKg = n => new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 }).format(n);
+  const DIAS = ['DOMINGO', 'SEGUNDA', 'TERÇA', 'QUARTA', 'QUINTA', 'SEXTA', 'SÁBADO'];
+  const diaSemana = d => DIAS[new Date(d + 'T12:00:00').getDay()];   // 'YYYY-MM-DD' → 'SEGUNDA'
   const hora = s => (s || '').slice(11, 16);          // 'YYYY-MM-DD HH:MM:SS' → 'HH:MM'
 
   // ── Estado ────────────────────────────────────────────────────
@@ -86,7 +88,7 @@
     }
     const maxSemPergunta = estado?.peso_max_pergunta ?? 2000;
     if (kg > maxSemPergunta) {
-      return pergunta(`${fmtKg(kg)} kg. Está certo?`, 'Confira o peso na balança.',
+      return pergunta(`${fmtKg(kg)} kg. Está certo?`, 'Confira o peso líquido.',
         [{ t: 'Não, corrigir', c: 'btn-confirm-stay' }, { t: 'Sim', c: 'btn-confirm-ok', f: () => irPara(2) }]);
     }
     irPara(2);
@@ -174,15 +176,14 @@
     $('rotas').innerHTML = rotas.map(r => {
       const completa = r.total > 0 && r.prontos >= r.total;
       const pct = r.total ? Math.round(r.prontos / r.total * 100) : 0;
-      const nome = r.nome || r.codigo;
       return `
         <button class="pi-card rota${completa ? ' pronto' : ''}${r.chave === estado.ultima_rota ? ' ultima' : ''}" data-rota="${esc(r.chave)}">
-          <div class="pi-icon" aria-hidden="true">${completa ? '✓' : '<img src="/Views/img/ic_send.svg" alt=""/>'}</div>
           <div class="pi-text">
             ${r.ontem ? '<span class="etiqueta">Saída de ontem</span>' : ''}
-            <strong>${esc(nome)}${r.mostrar_codigo && r.nome ? ` <small>· ${esc(r.codigo)}</small>` : ''}</strong>
+            ${r.amanha ? '<span class="etiqueta">Saída de amanhã</span>' : ''}
+            <div class="rota-topo"><span class="rota-cod">${esc(r.codigo)}</span>${r.saida ? `<span class="rota-saida">Saída ${esc(r.saida)}</span>` : ''}</div>
+            ${r.nome ? `<strong>${esc(r.nome)}</strong>` : ''}
             <span class="linha">
-              ${r.saida ? `<span>Sai às ${esc(r.saida)}</span>` : ''}
               ${completa ? '<span class="pronto-palavra">✓ Tudo pronto</span>' : `<span>${r.prontos} de ${r.total} prontos</span>`}
             </span>
             <div class="progresso"><i style="width:${pct}%"></i></div>
@@ -210,7 +211,8 @@
     const r = rotaAtual();
     if (!r) { irPara(2); return; }
     $('p3Peso').textContent = `${fmtKg(pesoNum())} kg`;
-    $('p3Rota').innerHTML = `<span>${esc(r.nome || r.codigo)}</span>${r.ontem ? '<small>ontem</small>' : ''}`;
+    // Mesma linha do cabeçalho do SCANOUT: código, dia, hora de saída e nome.
+    $('p3Rota').textContent = `ROTA: ${[r.codigo, diaSemana(r.data_agenda), r.saida].filter(Boolean).join(' ')}${r.nome ? ` - ${r.nome}` : ''}`;
     $('clientes').innerHTML = ordenarClientes(r.clientes).map(c => c.pronto ? `
         <button class="pi-card cliente pronto" data-prog="${c.programacao_id}">
           <div class="seq" aria-hidden="true">✓</div>
@@ -232,7 +234,7 @@
     const c = r && r.clientes.find(x => x.programacao_id === progId);
     if (!c) return;
     if (c.pronto) {
-      const quando = r.ontem ? 'na rota de ontem' : 'hoje';
+      const quando = r.ontem ? 'na rota de ontem' : r.amanha ? 'na rota de amanhã' : 'hoje';
       const det = [c.peso_kg != null ? `${fmtKg(c.peso_kg)} kg` : null, c.hora ? `às ${c.hora}` : null].filter(Boolean).join(' ');
       return pergunta(`${c.nome} já foi lançado ${quando}${det ? ':' : '.'}`, det ? `${det}.` : '',
         [{ t: 'Entendi', c: 'btn-confirm-ok' }], 'info');
@@ -278,7 +280,7 @@
     const l = lancamento;
     $('p4Peso').textContent = `${fmtKg(l.peso_kg)} kg`;
     $('p4Cliente').textContent = l.cliente;
-    $('p4Rota').textContent = `Rota ${l.rota}`;
+    $('p4Rota').textContent = `ROTA: ${l.rota_codigo}${l.rota !== l.rota_codigo ? ` - ${l.rota}` : ''}`;
     iniciarSalvoTimer(SALVO_SEG * 1000);
   }
 
@@ -336,22 +338,20 @@
     ], 'perigo');
   }
 
-  // ── "Mais abaixo": avisa quando a lista continua fora da tela ──
-  const MAIS = { rotas: 'maisRotas', clientes: 'maisClientes' };
-  function atualizarMais() {
-    for (const [grade, aviso] of Object.entries(MAIS)) {
-      const g = $(grade);
-      const resto = g.scrollHeight - g.scrollTop - g.clientHeight;
-      // Some quando a contagem de "Voltando ao início" aparece no mesmo rodapé.
-      $(aviso).hidden = !(resto > 4) || !$('contagem').hidden;
-    }
+  // ── Setas de rolagem: teal quando há mais naquele sentido, cinza no fim ──
+  function atualizarSetas() {
+    document.querySelectorAll('.setas button').forEach(b => {
+      const g = $(b.dataset.lista);
+      const resto = b.dataset.sentido === '1' ? g.scrollHeight - g.scrollTop - g.clientHeight : g.scrollTop;
+      b.disabled = !(resto > 4);
+    });
   }
   /** Redesenha uma lista sem mudar a posição da rolagem (atualização a cada 5 s). */
   function redesenhar(grade, fn) {
     const g = $(grade), topo = g.scrollTop;
     fn();
     g.scrollTop = topo;
-    atualizarMais();
+    atualizarSetas();
   }
 
   // ═════════════════════════════════════════════════════════════
@@ -368,7 +368,7 @@
     if (n === 1) { rotaSel = null; mostrarBloqueio(); mostrarRecentes(); }
     if (n === 2) { mostrarRotas(); $('rotas').scrollTop = 0; }
     if (n === 3) { $('faixaErro').hidden = true; mostrarClientes(); $('clientes').scrollTop = 0; }
-    atualizarMais();
+    atualizarSetas();
     if (n === 4) mostrarSalvo();
     reiniciarOcioso();
   }
@@ -381,10 +381,8 @@
     const resta = Math.ceil((ociosoFim - Date.now()) / 1000);
     if (resta <= 0) { digitado = ''; irPara(1); return; }
     const c = $('contagem');
-    const antes = c.hidden;
     c.hidden = resta > CONTAGEM_SEG;
     if (!c.hidden) c.textContent = `Voltando ao início em ${resta}`;
-    if (antes !== c.hidden) atualizarMais();
   }, 250);
   ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(e =>
     document.addEventListener(e, reiniciarOcioso, { passive: true, capture: true }));
@@ -512,8 +510,12 @@
 
   document.querySelectorAll('[data-voltar]').forEach(b => b.addEventListener('click', () => irPara(+b.dataset.voltar)));
 
-  ['rotas', 'clientes'].forEach(g => $(g).addEventListener('scroll', atualizarMais, { passive: true }));
-  window.addEventListener('resize', atualizarMais);
+  ['rotas', 'clientes'].forEach(g => $(g).addEventListener('scroll', atualizarSetas, { passive: true }));
+  window.addEventListener('resize', atualizarSetas);
+  document.querySelectorAll('.setas button').forEach(b => b.addEventListener('click', () => {
+    const g = $(b.dataset.lista);
+    g.scrollBy({ top: +b.dataset.sentido * g.clientHeight * 0.8, behavior: 'smooth' });
+  }));
 
   $('rotas').addEventListener('click', e => {
     const b = e.target.closest('[data-rota]');
