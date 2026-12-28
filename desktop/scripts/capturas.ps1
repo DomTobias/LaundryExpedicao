@@ -1,0 +1,45 @@
+<#
+  capturas.ps1 — gera as capturas das telas com os dados de exemplo (?demo=), em 1024x680 e 1366x768.
+
+  Pré-requisito: servidor de desenvolvimento rodando (dev.ps1 -Browser, ou php -S 127.0.0.1:8098 -t . router.php).
+  Uso: powershell -ExecutionPolicy Bypass -File desktop\scripts\capturas.ps1 [-Base http://127.0.0.1:8098]
+  Saída: docs\capturas\<tamanho>\<nome>.png
+#>
+param([string]$Base = 'http://127.0.0.1:8098')
+$ErrorActionPreference = 'Stop'
+$project = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$browser = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Google\Chrome\Application\chrome.exe") |
+    Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $browser) { throw 'Edge ou Chrome não encontrado.' }
+
+$telas = [ordered]@{
+    '01-peso'                = 'demo=1&peso=120,5'
+    '02-peso-confirmar'      = 'demo=1&peso=2500&modal=pergunta'
+    '03-rotas'               = 'demo=1&peso=120,5&passo=2'
+    '04-clientes-20'         = 'demo=1&peso=120,5&passo=3'
+    '05-cliente-ja-lancado'  = 'demo=1&peso=120,5&passo=3&modal=ja'
+    '06-clientes-erro'       = 'demo=falha&peso=120,5&passo=3&erro=1'
+    '07-salvo'               = 'demo=1&passo=4'
+    '08-desfazer'            = 'demo=1&passo=4&modal=desfazer'
+    '09-sem-internet'        = 'demo=offline&peso=88'
+    '10-chame-o-ti'          = 'demo=ti'
+    '11-falta-configurar'    = 'demo=config'
+    '12-sem-rotas'           = 'demo=semrota'
+    '13-madrugada-rotas'     = 'demo=madrugada&peso=60&passo=2'
+}
+$perfil = Join-Path $env:TEMP "le-capturas-$PID"
+# O navegador escreve avisos no stderr: não é erro.
+$ErrorActionPreference = 'Continue'
+foreach ($tam in '1024x680', '1366x768') {
+    $w, $h = $tam -split 'x'
+    $dir = Join-Path $project "docs\capturas\$tam"
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    foreach ($nome in $telas.Keys) {
+        $out = Join-Path $dir "$nome.png"
+        $url = "$Base/home?$($telas[$nome])"
+        & $browser --headless=new --disable-gpu --hide-scrollbars --force-device-scale-factor=1 "--user-data-dir=$perfil" `
+            "--window-size=$w,$h" --virtual-time-budget=4000 "--screenshot=$out" $url 2>$null | Out-Null
+        Write-Host "$tam  $nome"
+    }
+}
+Remove-Item $perfil -Recurse -Force -ErrorAction SilentlyContinue

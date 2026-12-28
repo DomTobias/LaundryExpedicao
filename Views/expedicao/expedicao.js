@@ -1,0 +1,490 @@
+// ════════════════════════════════════════════════════════════════
+//  LaundryExpedição — tela do operador
+//  Peso → OK → rota → cliente (tocar no cliente já salva).
+//  Uma única página; os passos trocam sem recarregar.
+//  Datas e horas vêm sempre do PHP local (nunca de toISOString, que é UTC).
+// ════════════════════════════════════════════════════════════════
+(function () {
+  'use strict';
+
+  // ── Constantes ────────────────────────────────────────────────
+  const LIMITE_KG        = 50000;   // limite do LaundryControl (validarDados)
+  const OCIOSO_SEG       = 60;      // passos 2 e 3: volta ao passo 1 sem interação
+  const CONTAGEM_SEG     = 10;      // contagem visível nos últimos N segundos
+  const SALVO_SEG        = 6;       // passo 4 volta sozinho
+  const ENGRENAGEM_MS    = 3000;    // segurar para abrir as configurações
+  const ESTADO_MS        = 5000;    // atualização da lista de rotas e lançamentos
+  const STATUS_MS        = 5000;    // atualização do indicador de conexão
+  const MAX_INTEIROS     = 5;
+  const MAX_DECIMAIS     = 2;
+
+  const $  = id => document.getElementById(id);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fmtKg = n => new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 }).format(n);
+  const hora = s => (s || '').slice(11, 16);          // 'YYYY-MM-DD HH:MM:SS' → 'HH:MM'
+
+  // ── Estado ────────────────────────────────────────────────────
+  let passo = 1;
+  let digitado = '';            // peso como o operador digitou, ex.: "1234,5"
+  let estado = null;            // resposta de /api/expedicao/estado
+  let rotaSel = null;           // chave da rota escolhida
+  let gravando = false;         // bloqueia toque duplo no cliente
+  let lancamento = null;        // último salvo (passo 4)
+  let modalAberto = false;
+
+  // ── API ───────────────────────────────────────────────────────
+  async function api(path, body) {
+    const opt = body === undefined ? { cache: 'no-store' }
+      : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+    const r = await fetch(path, opt);
+    let j = null;
+    try { j = await r.json(); } catch { /* resposta não JSON */ }
+    if (!j) throw new Error('resposta inválida');
+    return j;
+  }
+
+  // ═════════════════════════════════════════════════════════════
+  //  PASSO 1 — peso
+  // ═════════════════════════════════════════════════════════════
+  const pesoNum = () => digitado === '' ? 0 : parseFloat(digitado.replace(',', '.'));
+
+  function mostrarPeso() {
+    const el = $('pesoVal');
+    if (digitado === '') { el.textContent = '0'; el.classList.add('vazio'); }
+    else {
+      const [i, d] = digitado.split(',');
+      const int = new Intl.NumberFormat('pt-BR').format(parseInt(i || '0', 10));
+      el.textContent = d === undefined ? int : `${int},${d}`;
+      el.classList.remove('vazio');
+    }
+    $('btnOk').disabled = bloqueado() || !(pesoNum() > 0);
+  }
+
+  function tecla(k) {
+    if (bloqueado()) return;
+    if (k === 'back') digitado = digitado.slice(0, -1);
+    else if (k === ',' || k === '.') {
+      if (!digitado.includes(',')) digitado = (digitado === '' ? '0' : digitado) + ',';
+    } else if (/^[0-9]$/.test(k)) {
+      const [i, d] = digitado.split(',');
+      if (d !== undefined) { if (d.length < MAX_DECIMAIS) digitado += k; }
+      else if (i === '0') digitado = k;
+      else if (i.length < MAX_INTEIROS) digitado += k;
+    }
+    mostrarPeso();
+  }
+
+  function ok() {
+    const kg = pesoNum();
+    if (!(kg > 0) || bloqueado()) return;
+    if (kg > LIMITE_KG) {
+      return aviso('Peso muito alto', `${fmtKg(kg)} kg passa do limite de ${fmtKg(LIMITE_KG)} kg. Confira o peso.`, 'Corrigir');
+    }
+    const maxSemPergunta = estado?.peso_max_pergunta ?? 2000;
+    if (kg > maxSemPergunta) {
+      return pergunta(`${fmtKg(kg)} kg. Está certo?`, 'Confira o peso na balança.',
+        [{ t: 'Não, corrigir', c: 'btn-confirm-stay' }, { t: 'Sim', c: 'btn-confirm-ok', f: () => irPara(2) }]);
+    }
+    irPara(2);
+  }
+
+  function bloqueado() { return !!motivoBloqueio(); }
+
+  function motivoBloqueio() {
+    if (!estado) return null;
+    if (estado.falta && estado.falta.length) return { t: 'Falta configurar.', s: 'Chame o TI.' };
+    if (!estado.rotas || !estado.rotas.length) return { t: 'Nenhuma rota para hoje.', s: 'Chame o líder.' };
+    return null;
+  }
+
+  function mostrarBloqueio() {
+    const m = motivoBloqueio();
+    $('bloqueio').hidden = !m;
+    $('teclado').hidden = !!m;
+    if (m) { $('bloqueioTitulo').textContent = m.t; $('bloqueioTexto').textContent = m.s; }
+    mostrarPeso();
+  }
+
+  function mostrarRecentes() {
+    const lista = (estado?.recentes || []).slice(0, 3);
+    $('recentes').innerHTML = lista.length ? lista.map((r, i) => `
+      <li class="rec">
+        <span class="rec-ic" aria-hidden="true">✓</span>
+        <span class="rec-nome">${esc(r.cliente)}</span>
+        <span class="rec-peso">${esc(fmtKg(r.peso_kg))} kg</span>
+        <span class="rec-hora">${esc(hora(r.data_hora))}</span>
+        ${i === 0 && podeDesfazer(r) ? `<button class="btn-desfazer-rec" data-uuid="${esc(r.uuid)}">Desfazer</button>` : ''}
+      </li>`).join('') : '<li class="rec-vazio">Nenhum lançamento ainda.</li>';
+  }
+
+  // O servidor informa quantos segundos ainda restam para desfazer; contamos a partir da resposta.
+  function podeDesfazer(r) {
+    return r.pode_desfazer && r._expira && Date.now() < r._expira;
+  }
+
+  // ═════════════════════════════════════════════════════════════
+  //  PASSO 2 — rota
+  // ═════════════════════════════════════════════════════════════
+  function rotaAtual() { return (estado?.rotas || []).find(r => r.chave === rotaSel) || null; }
+
+  function mostrarRotas() {
+    $('p2Peso').textContent = `${fmtKg(pesoNum())} kg`;
+    const rotas = estado?.rotas || [];
+    if (!rotas.length) {
+      $('rotas').innerHTML = `<div class="vazio-grande"><strong>Nenhuma rota para hoje.</strong><span>Chame o líder.</span></div>`;
+      return;
+    }
+    $('rotas').innerHTML = rotas.map(r => {
+      const completa = r.total > 0 && r.prontos >= r.total;
+      const pct = r.total ? Math.round(r.prontos / r.total * 100) : 0;
+      const nome = r.nome || r.codigo;
+      return `
+        <button class="pi-card rota${completa ? ' pronto' : ''}${r.chave === estado.ultima_rota ? ' ultima' : ''}" data-rota="${esc(r.chave)}">
+          <div class="pi-icon" aria-hidden="true">${completa ? '✓' : '<img src="/Views/img/ic_send.svg" alt=""/>'}</div>
+          <div class="pi-text">
+            ${r.ontem ? '<span class="etiqueta">Saída de ontem</span>' : ''}
+            <strong>${esc(nome)}${r.mostrar_codigo && r.nome ? ` <small>· ${esc(r.codigo)}</small>` : ''}</strong>
+            <span class="linha">
+              ${r.saida ? `<span>Sai às ${esc(r.saida)}</span>` : ''}
+              ${completa ? '<span class="pronto-palavra">✓ Tudo pronto</span>' : `<span>${r.prontos} de ${r.total} prontos</span>`}
+            </span>
+            <div class="progresso"><i style="width:${pct}%"></i></div>
+          </div>
+        </button>`;
+    }).join('');
+  }
+
+  // ═════════════════════════════════════════════════════════════
+  //  PASSO 3 — cliente
+  // ═════════════════════════════════════════════════════════════
+  function ordenarClientes(lista) {
+    const k = c => [c.pronto ? 1 : 0, c.sequencia == null ? 1 : 0, c.sequencia ?? 0, c.nome];
+    return lista.slice().sort((a, b) => {
+      const x = k(a), y = k(b);
+      for (let i = 0; i < x.length; i++) {
+        if (x[i] < y[i]) return -1;
+        if (x[i] > y[i]) return 1;
+      }
+      return 0;
+    });
+  }
+
+  function mostrarClientes() {
+    const r = rotaAtual();
+    if (!r) { irPara(2); return; }
+    $('p3Peso').textContent = `${fmtKg(pesoNum())} kg`;
+    $('p3Rota').innerHTML = `<span>${esc(r.nome || r.codigo)}</span>${r.ontem ? '<small>ontem</small>' : ''}`;
+    $('clientes').innerHTML = ordenarClientes(r.clientes).map(c => c.pronto ? `
+        <button class="pi-card cliente pronto" data-prog="${c.programacao_id}">
+          <div class="seq" aria-hidden="true">✓</div>
+          <div class="pi-text">
+            <strong>${esc(c.nome)}</strong>
+            <span class="linha"><span class="pronto-palavra">Pronto</span>
+              ${c.peso_kg != null ? `<span>${esc(fmtKg(c.peso_kg))} kg</span>` : ''}
+              ${c.hora ? `<span>${esc(c.hora)}</span>` : ''}</span>
+          </div>
+        </button>` : `
+        <button class="pi-card cliente" data-prog="${c.programacao_id}">
+          <div class="seq" aria-hidden="true">${c.sequencia != null ? esc(c.sequencia) : '•'}</div>
+          <div class="pi-text"><strong>${esc(c.nome)}</strong></div>
+        </button>`).join('');
+  }
+
+  async function tocarCliente(progId) {
+    const r = rotaAtual();
+    const c = r && r.clientes.find(x => x.programacao_id === progId);
+    if (!c) return;
+    if (c.pronto) {
+      const quando = r.ontem ? 'na rota de ontem' : 'hoje';
+      const det = [c.peso_kg != null ? `${fmtKg(c.peso_kg)} kg` : null, c.hora ? `às ${c.hora}` : null].filter(Boolean).join(' ');
+      return pergunta(`${c.nome} já foi lançado ${quando}${det ? ':' : '.'}`, det ? `${det}.` : '',
+        [{ t: 'Entendi', c: 'btn-confirm-ok' }], 'info');
+    }
+    if (gravando) return;
+    gravando = true;
+    $('faixaErro').hidden = true;
+    const card = document.querySelector(`.pi-card.cliente[data-prog="${progId}"]`);
+    if (card) card.classList.add('gravando');
+    document.querySelectorAll('#clientes .pi-card').forEach(b => { b.disabled = true; });
+    try {
+      const j = await api('/api/expedicao/lancar', {
+        programacao_id: progId, data_agenda: r.data_agenda, peso_kg: digitado.replace(',', '.'),
+      });
+      if (j.success) {
+        lancamento = j.lancamento;
+        await atualizarEstado();
+        irPara(4);
+      } else if (j.motivo === 'ja_lancado') {
+        await atualizarEstado();
+        mostrarClientes();
+        tocarCliente(progId);
+      } else if (j.motivo === 'bloqueado') {
+        await atualizarEstado();
+        irPara(1);
+      } else {
+        $('faixaErro').hidden = false;
+      }
+    } catch {
+      $('faixaErro').hidden = false;
+    } finally {
+      gravando = false;
+      document.querySelectorAll('#clientes .pi-card').forEach(b => { b.disabled = false; b.classList.remove('gravando'); });
+    }
+  }
+
+  // ═════════════════════════════════════════════════════════════
+  //  PASSO 4 — salvo
+  // ═════════════════════════════════════════════════════════════
+  let salvoTimer = null, salvoInicio = 0, salvoRestante = 0;
+
+  function mostrarSalvo() {
+    const l = lancamento;
+    $('p4Peso').textContent = `${fmtKg(l.peso_kg)} kg`;
+    $('p4Cliente').textContent = l.cliente;
+    $('p4Rota').textContent = `Rota ${l.rota}`;
+    iniciarSalvoTimer(SALVO_SEG * 1000);
+  }
+
+  function iniciarSalvoTimer(ms) {
+    clearTimeout(salvoTimer);
+    salvoRestante = ms; salvoInicio = Date.now();
+    const barra = $('p4Barra');
+    barra.style.transition = 'none';
+    barra.style.transform = `scaleX(${ms / (SALVO_SEG * 1000)})`;
+    void barra.offsetWidth;
+    barra.style.transition = `transform ${ms}ms linear`;
+    barra.style.transform = 'scaleX(0)';
+    salvoTimer = setTimeout(proximoPeso, ms);
+  }
+
+  function pausarSalvoTimer() {
+    if (passo !== 4) return;
+    clearTimeout(salvoTimer);
+    salvoRestante = Math.max(0, salvoRestante - (Date.now() - salvoInicio));
+    const barra = $('p4Barra');
+    const t = getComputedStyle(barra).transform;
+    barra.style.transition = 'none';
+    barra.style.transform = t === 'none' ? '' : t;
+  }
+
+  function proximoPeso() {
+    clearTimeout(salvoTimer);
+    digitado = '';
+    lancamento = null;
+    irPara(1);
+  }
+
+  // ── Desfazer (60 s, com confirmação simples) ─────────────────
+  function desfazer(uuid, nome, kg) {
+    pausarSalvoTimer();
+    pergunta('Desfazer este lançamento?', `${nome}, ${fmtKg(kg)} kg.`, [
+      { t: 'Não', c: 'btn-confirm-stay', f: () => { if (passo === 4) iniciarSalvoTimer(Math.max(1500, salvoRestante)); } },
+      { t: 'Sim, desfazer', c: 'btn-confirm-leave', f: async () => {
+        try {
+          const j = await api('/api/expedicao/desfazer', { uuid });
+          await atualizarEstado();
+          if (j.success) {
+            // Volta ao passo 1 com o peso na tela, para corrigir e lançar de novo.
+            digitado = String(kg).replace('.', ',');
+            lancamento = null;
+            irPara(1);
+          } else {
+            pergunta('Não deu para desfazer.', j.message || 'O lançamento já foi enviado. Chame o líder.',
+              [{ t: 'Entendi', c: 'btn-confirm-ok', f: () => { if (passo === 4) proximoPeso(); } }]);
+          }
+        } catch {
+          pergunta('Não deu para desfazer.', 'Toque de novo.', [{ t: 'Entendi', c: 'btn-confirm-ok' }]);
+        }
+      } },
+    ], 'perigo');
+  }
+
+  // ═════════════════════════════════════════════════════════════
+  //  Navegação
+  // ═════════════════════════════════════════════════════════════
+  function irPara(n) {
+    passo = n;
+    document.querySelectorAll('.passo').forEach(s => s.classList.toggle('ativo', s.id === `passo${n}`));
+    if (n !== 4) clearTimeout(salvoTimer);
+    // Indicador: no passo 1 vai para a coluna dos últimos lançamentos; nos outros, canto inferior esquerdo.
+    const st = $('status');
+    const alvo = n === 1 ? document.querySelector('#passo1 .recentes') : document.querySelector('.app');
+    if (st.parentElement !== alvo) alvo.appendChild(st);
+    if (n === 1) { rotaSel = null; mostrarBloqueio(); mostrarRecentes(); }
+    if (n === 2) { mostrarRotas(); $('rotas').scrollTop = 0; }
+    if (n === 3) { $('faixaErro').hidden = true; mostrarClientes(); $('clientes').scrollTop = 0; }
+    if (n === 4) mostrarSalvo();
+    reiniciarOcioso();
+  }
+
+  // ── Tela parada (passos 2 e 3) ───────────────────────────────
+  let ociosoFim = 0;
+  function reiniciarOcioso() { ociosoFim = Date.now() + OCIOSO_SEG * 1000; $('contagem').hidden = true; }
+  setInterval(() => {
+    if ((passo !== 2 && passo !== 3) || modalAberto) { $('contagem').hidden = true; return; }
+    const resta = Math.ceil((ociosoFim - Date.now()) / 1000);
+    if (resta <= 0) { digitado = ''; irPara(1); return; }
+    const c = $('contagem');
+    c.hidden = resta > CONTAGEM_SEG;
+    if (!c.hidden) c.textContent = `Voltando ao início em ${resta}`;
+  }, 250);
+  ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(e =>
+    document.addEventListener(e, reiniciarOcioso, { passive: true, capture: true }));
+
+  // ═════════════════════════════════════════════════════════════
+  //  Modal (sem alert/confirm/prompt)
+  // ═════════════════════════════════════════════════════════════
+  const ICONES = {
+    alerta: '<svg viewBox="0 0 24 24" fill="none" stroke="#B45309" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
+    info:   '<svg viewBox="0 0 24 24" fill="none" stroke="#15803D" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+    perigo: '<svg viewBox="0 0 24 24" fill="none" stroke="#DC2626" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>',
+  };
+
+  function pergunta(titulo, texto, botoes, icone = 'alerta') {
+    const ov = $('modal');
+    $('modalIcone').className = 'confirm-icon ' + icone;
+    $('modalIcone').innerHTML = ICONES[icone] || ICONES.alerta;
+    $('modalTitulo').textContent = titulo;
+    $('modalTexto').textContent = texto;
+    $('modalTexto').hidden = !texto;
+    const acoes = $('modalAcoes');
+    acoes.innerHTML = '';
+    botoes.forEach((b, i) => {
+      const el = document.createElement('button');
+      el.className = b.c; el.textContent = b.t; el.dataset.principal = i === botoes.length - 1 ? '1' : '';
+      el.addEventListener('click', () => {
+        if (el.disabled) return;
+        acoes.querySelectorAll('button').forEach(x => { x.disabled = true; });
+        fecharModal();
+        if (b.f) b.f();
+      });
+      acoes.appendChild(el);
+    });
+    ov.classList.add('open');
+    modalAberto = true;
+    const principal = acoes.querySelector('[data-principal="1"]');
+    if (principal) principal.focus();
+  }
+  function aviso(titulo, texto, botao) { pergunta(titulo, texto, [{ t: botao, c: 'btn-confirm-ok' }]); }
+  function fecharModal() { $('modal').classList.remove('open'); modalAberto = false; reiniciarOcioso(); }
+
+  // ═════════════════════════════════════════════════════════════
+  //  Atualização periódica
+  // ═════════════════════════════════════════════════════════════
+  async function atualizarEstado() {
+    try {
+      const j = await api('/api/expedicao/estado');
+      if (!j.success) return;
+      const agora = Date.now();
+      (j.recentes || []).forEach(r => { r._expira = agora + (r.segundos_desfazer || 0) * 1000; });
+      estado = j;
+      if (passo === 1) { mostrarBloqueio(); mostrarRecentes(); }
+      else if (passo === 2 && !modalAberto) mostrarRotas();
+      else if (passo === 3 && !modalAberto && !gravando) mostrarClientes();
+    } catch { /* servidor local ocupado: tenta de novo no próximo ciclo */ }
+  }
+
+  // Indicador de conexão: só quatro frases, sem termo técnico.
+  const FRASES = {
+    ok:       'Tudo certo',
+    enviando: 'Enviando…',
+    offline:  'Sem internet. Pode continuar trabalhando.',
+    ti:       'Chame o TI',
+  };
+  function estadoConexao(s) {
+    if (!s || !s.success) return 'ti';
+    if (['not_configured', 'worker_down', 'schema_missing'].includes(s.state) || (s.errors || 0) > 0) return 'ti';
+    if (s.state === 'disconnected') return 'offline';
+    if (s.state === 'syncing' || (s.due || 0) > 0) return 'enviando';
+    if (s.state === 'connected') return 'ok';
+    return 'enviando';
+  }
+  async function atualizarStatus() {
+    let s = null;
+    try { s = await api('/api/sync/status'); } catch { s = null; }
+    const e = estadoConexao(s);
+    $('status').dataset.estado = e;
+    $('statusTexto').textContent = FRASES[e];
+  }
+
+  // ═════════════════════════════════════════════════════════════
+  //  Eventos
+  // ═════════════════════════════════════════════════════════════
+  document.querySelectorAll('.nk[data-k]').forEach(b => b.addEventListener('click', () => tecla(b.dataset.k)));
+  $('btnOk').addEventListener('click', ok);
+
+  document.addEventListener('keydown', e => {
+    if (modalAberto) {
+      if (e.key === 'Enter' || e.key === 'Escape') {
+        e.preventDefault();
+        const btns = $('modalAcoes').querySelectorAll('button');
+        const alvo = e.key === 'Enter' ? btns[btns.length - 1] : btns[0];
+        if (alvo) alvo.click();
+      }
+      return;
+    }
+    if (passo === 1) {
+      if (/^[0-9]$/.test(e.key) || e.key === ',' || e.key === '.') { e.preventDefault(); tecla(e.key); }
+      else if (e.key === 'Backspace') { e.preventDefault(); tecla('back'); }
+      else if (e.key === 'Enter') { e.preventDefault(); ok(); }
+    } else if (passo === 4 && e.key === 'Enter') { e.preventDefault(); proximoPeso(); }
+  });
+
+  document.querySelectorAll('[data-voltar]').forEach(b => b.addEventListener('click', () => irPara(+b.dataset.voltar)));
+
+  $('rotas').addEventListener('click', e => {
+    const b = e.target.closest('[data-rota]');
+    if (!b) return;
+    rotaSel = b.dataset.rota;
+    irPara(3);
+  });
+  $('clientes').addEventListener('click', e => {
+    const b = e.target.closest('[data-prog]');
+    if (b && !b.disabled) tocarCliente(+b.dataset.prog);
+  });
+
+  $('recentes').addEventListener('click', e => {
+    const b = e.target.closest('[data-uuid]');
+    if (!b) return;
+    const r = (estado?.recentes || []).find(x => x.uuid === b.dataset.uuid);
+    if (r && podeDesfazer(r)) desfazer(r.uuid, r.cliente, r.peso_kg);
+    else mostrarRecentes();
+  });
+  $('btnProximo').addEventListener('click', proximoPeso);
+  $('btnDesfazerSalvo').addEventListener('click', () => {
+    if (lancamento) desfazer(lancamento.uuid, lancamento.cliente, lancamento.peso_kg);
+  });
+
+  // Engrenagem: só abre segurando 3 segundos (acesso do TI).
+  (function () {
+    const g = $('engrenagem');
+    let t = null;
+    const soltar = () => { clearTimeout(t); g.classList.remove('segurando'); };
+    g.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      g.setPointerCapture?.(e.pointerId);
+      g.classList.add('segurando');
+      t = setTimeout(() => { location.href = '/configuracoes'; }, ENGRENAGEM_MS);
+    });
+    ['pointerup', 'pointercancel', 'pointerleave', 'lostpointercapture'].forEach(ev => g.addEventListener(ev, soltar));
+    g.addEventListener('contextmenu', e => e.preventDefault());
+  })();
+  document.addEventListener('contextmenu', e => e.preventDefault());
+
+  // Recentes: o botão Desfazer some sozinho quando o prazo acaba.
+  setInterval(() => { if (passo === 1 && !modalAberto) mostrarRecentes(); }, 1000);
+  setInterval(() => { if (!document.hidden) atualizarEstado(); }, ESTADO_MS);
+  setInterval(() => { if (!document.hidden) atualizarStatus(); }, STATUS_MS);
+
+  // Ganchos usados só pelos dados de exemplo (demo.js) para abrir um passo direto.
+  window.LE = {
+    pronto: (irPara(1), atualizarEstado()).then(() => atualizarStatus()),
+    digitar: s => { digitado = s; mostrarPeso(); },
+    rota: chave => { rotaSel = chave; },
+    salvo: l => { lancamento = l; },
+    irPara,
+    pergunta,
+  };
+  mostrarPeso();
+  mostrarRecentes();
+})();
