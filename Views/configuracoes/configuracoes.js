@@ -13,6 +13,20 @@
     worker_down: 'Serviço de envio parado', unknown: 'Verificando',
   };
   const FALTA = { mysql: 'banco central', planta: 'planta', operador: 'operador' };
+  const DIAS = ['', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado', 'domingo'];
+  const IMPORTAR = 'Importe a planilha em LaundryControl → Expedição → Rotas.';
+  // Mesmos códigos da tela do operador ("Código: …"), com a causa e o que fazer.
+  const CAUSAS = {
+    mysql:           ['MYSQL', 'O banco central não está configurado ou está desligado.', 'Preencha o quadro "Banco central", marque "Enviar e receber dados do banco central" e salve.'],
+    sem_tabelas:     ['SEM-TABELAS', 'Faltam tabelas do LaundryControl no banco central, ou o usuário do MySQL não pode criar lp_sync_applied_ops.', 'Veja "Último erro". Abra a tela Expedição no LaundryControl uma vez, ou dê ao usuário as permissões do README.'],
+    erro_banco:      ['ERRO-BANCO', 'O banco central não respondeu ou recusou a consulta, e as rotas nunca foram recebidas.', 'Veja "Último erro" e use "Testar conexão" no quadro "Banco central".'],
+    aguardando_primeira_carga: ['', 'Conectando ao banco central para receber as rotas pela primeira vez.', 'Aguarde alguns segundos ou use "Atualizar rotas agora".'],
+    sem_planta:      ['SEM-PLANTA', 'Nenhuma planta ativa no banco central.', IMPORTAR],
+    escolher_planta: ['ESCOLHER-PLANTA', 'Há mais de uma planta ativa, ou a planta escolhida foi desativada.', 'Escolha a planta em "Este computador" e salve.'],
+    operador:        ['OPERADOR', 'O operador padrão não foi escolhido ou não existe mais.', 'Escolha o operador em "Este computador" e salve.'],
+    sem_programacao: ['SEM-PROGRAMACAO', 'A planta não tem programação de rotas ativa.', IMPORTAR],
+    sem_rota_hoje:   ['SEM-ROTA-HOJE', 'A programação da planta não tem rota para hoje ({dia}).', 'Confira a planilha em LaundryControl → Expedição → Rotas.'],
+  };
 
   async function get(url) { return (await fetch(url, { cache: 'no-store' })).json(); }
   async function post(url, body) {
@@ -38,7 +52,16 @@
     }
     $('computador').value = d.computador_nome || '';
     $('pesoMax').value = d.peso_max_pergunta;
-    $('listasVazias').hidden = plantas.length > 0 && ops.length > 0;
+    // Por que as listas estão vazias: ainda não recebeu, ou o banco central não tem o dado.
+    let vazio = '';
+    if (!plantas.length || !ops.length) {
+      if (!d.mysql_ativo) vazio = 'As listas de planta e operador vêm do banco central. Configure o quadro "Banco central" e marque "Enviar e receber dados do banco central".';
+      else if (!d.ja_recebeu) vazio = 'As listas de planta e operador aparecem depois do primeiro recebimento do banco central. Veja o quadro "Situação".';
+      else vazio = [!plantas.length ? 'Nenhuma planta ativa no banco central. ' + IMPORTAR : '',
+                    !ops.length ? 'Nenhum operador cadastrado no banco central.' : ''].filter(Boolean).join(' ');
+    }
+    $('listasVazias').textContent = vazio;
+    $('listasVazias').hidden = !vazio;
     if (d.falta.length) msg('msgPc', 'Falta configurar: ' + d.falta.map(f => FALTA[f] || f).join(', ') + '. A expedição fica bloqueada até completar.', 'alerta');
   }
   $('btnSalvarPc').addEventListener('click', async () => {
@@ -83,8 +106,16 @@
     const x = d.data;
     const dif = x.relogio_diferenca_seg;
     const relogio = dif === null ? '—' : (Math.abs(dif) < 60 ? 'Igual ao servidor' : `${dif > 0 ? 'Atrasado' : 'Adiantado'} ${Math.round(Math.abs(dif) / 60)} min em relação ao servidor`);
+    const si = x.situacao || {};
+    const causa = si.motivo_sem_rotas ? CAUSAS[si.motivo_sem_rotas] : null;
+    const planta = si.planta ? `${si.planta.nome || 'Planta nº ' + si.planta.id}${si.planta.codigo ? ' (' + si.planta.codigo + ')' : ''}` : '—';
     const linhas = [
       ['Conexão', ESTADOS[s.state] || s.state],
+      ['Planta em uso', planta],
+      ['Itens de programação da planta', si.planta ? si.itens_programacao : '—', si.planta && !si.itens_programacao],
+      ['Rotas de hoje', si.planta ? `${si.rotas_hoje} (${DIAS[si.dia_semana] || ''})` : '—', si.planta && !si.rotas_hoje],
+      ['Tela do operador', causa ? `Bloqueada${causa[0] ? ' · código ' + causa[0] : ''}` : 'Liberada', !!causa],
+      ...(causa ? [['Causa', causa[1].replace('{dia}', DIAS[si.dia_semana] || ''), true], ['Solução', causa[2], true]] : []),
       ['Rotas atualizadas em', dt(x.rotas_atualizadas_em) + (x.rotas_locais ? ` (${x.rotas_locais} itens de programação)` : '')],
       ['Último recebimento', dt(x.ultimo_recebimento)],
       ['Último envio', dt(x.ultimo_envio)],
@@ -101,6 +132,13 @@
     $('conflitos').innerHTML = x.conflitos.length ? x.conflitos.map(c =>
       `<li class="${c.acknowledged == 1 ? 'visto' : ''}">${esc(dt(c.created_at))} · ${esc(c.message)}</li>`).join('') : '<li class="vazio">Nenhum.</li>';
   }
+  $('btnAtualizar').addEventListener('click', async () => {
+    const b = $('btnAtualizar'); b.disabled = true;
+    try { const j = await post('/api/expedicao/atualizar'); msg('msgSit', j.message, j.success ? 'ok' : 'erro'); }
+    catch { msg('msgSit', 'Erro de comunicação com o aplicativo.', 'erro'); }
+    b.disabled = false;
+    setTimeout(() => { carregarSituacao(); carregarPc(); }, 3000);
+  });
   $('btnRetry').addEventListener('click', async () => {
     const j = await post('/api/sync/retry');
     msg('msgSit', j.success ? 'Pedido enviado. Lançamentos dentro do prazo de 60 s esperam o prazo acabar.' : (j.message || 'Falhou.'), j.success ? 'ok' : 'erro');
@@ -121,10 +159,17 @@
   });
 
   // ── Sair ───────────────────────────────────────────────────
-  $('btnSair').addEventListener('click', () => {
+  $('btnSair').addEventListener('click', async () => {
+    const b = $('btnSair');
     const t = window.__TAURI__ && window.__TAURI__.core;
-    if (t) t.invoke('exit_app');
-    else msg('msgSit', 'Fora do aplicativo (modo de desenvolvimento): feche a janela do navegador.', 'alerta');
+    if (!t) { msg('msgSit', 'Fora do aplicativo (modo de desenvolvimento): feche a janela do navegador.', 'alerta'); return; }
+    b.disabled = true; b.textContent = 'Saindo…';
+    try {
+      await t.invoke('exit_app');
+    } catch (e) {
+      b.disabled = false; b.textContent = 'Sair do aplicativo';
+      msg('msgSit', 'Não consegui fechar o aplicativo (' + (e && e.message ? e.message : e) + '). Feche pela janela.', 'erro');
+    }
   });
 
   carregarPc(); carregarDb(); carregarSituacao(); carregarBackups();

@@ -19,7 +19,7 @@ $v = (string) @filemtime(__DIR__ . '/expedicao.js');
   <section class="passo ativo" id="passo1" aria-labelledby="t1">
     <h1 class="titulo" id="t1">Qual é o peso?</h1>
     <div class="p1-grid">
-      <div class="outer-card teclado-card" id="teclado">
+      <div class="outer-card teclado-card" id="teclado" hidden>
         <div class="np-display" aria-live="polite">
           <span class="np-val vazio" id="pesoVal">0</span>
           <span class="np-unit">kg</span>
@@ -37,15 +37,16 @@ $v = (string) @filemtime(__DIR__ . '/expedicao.js');
         <button class="nk nk-ok" id="btnOk" disabled>OK</button>
       </div>
 
-      <div class="outer-card bloqueio" id="bloqueio" hidden>
+      <div class="outer-card bloqueio carregando" id="bloqueio">
         <div class="bl-icone">
           <svg viewBox="0 0 24 24" fill="none" stroke="#B45309" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
             <line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
           </svg>
         </div>
-        <strong id="bloqueioTitulo"></strong>
+        <strong id="bloqueioTitulo">Carregando as rotas…</strong>
         <span id="bloqueioTexto"></span>
+        <small class="bl-codigo" id="bloqueioCodigo" hidden></small>
       </div>
 
       <aside class="recentes">
@@ -98,7 +99,7 @@ $v = (string) @filemtime(__DIR__ . '/expedicao.js');
     <div class="salvo-barra"><i id="p4Barra"></i></div>
   </section>
 
-  <div class="status" id="status" data-estado="ok" aria-live="polite"><span class="dot"></span><span id="statusTexto">Tudo certo</span></div>
+  <div class="status" id="status" data-estado="" aria-live="polite" hidden><span class="dot"></span><span id="statusTexto"></span></div>
 
   <button class="engrenagem" id="engrenagem" aria-label="Configurações (segure 3 segundos)">
     <svg class="anel" viewBox="0 0 60 60"><circle cx="30" cy="30" r="26"/></svg>

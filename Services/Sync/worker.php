@@ -88,9 +88,19 @@ while (true) {
                         $nextConnectAt = $now + 60;
                         $setStatus('schema_missing', CentralDb::MSG_SEM_TABELAS . ' (faltam: ' . implode(', ', $missing) . ').');
                     } else {
-                        CentralDb::ensureSchema($my);
-                        $connectBackoff = 5; $lastPing = $now; $lastPull = 0.0;
-                        $setStatus('connected');
+                        try {
+                            CentralDb::ensureSchema($my);
+                        } catch (PDOException $e) {
+                            if (CentralDb::isConnectionError($e)) throw $e;
+                            // Sem CREATE em lp_sync_applied_ops nada pode ser enviado com segurança: "faltam tabelas".
+                            $my = null;
+                            $nextConnectAt = $now + 60;
+                            $setStatus('schema_missing', CentralDb::MSG_SEM_APPLIED_OPS . ' — ' . $e->getMessage());
+                        }
+                        if ($my !== null) {
+                            $connectBackoff = 5; $lastPing = $now; $lastPull = 0.0;
+                            $setStatus('connected');
+                        }
                     }
                 } catch (Throwable $e) {
                     $my = null;

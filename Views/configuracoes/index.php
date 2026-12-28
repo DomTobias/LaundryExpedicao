@@ -42,7 +42,7 @@ $v = fn(string $f) => @filemtime(__DIR__ . '/' . $f) ?: 0;
           <small>Acima disso a tela pergunta "Está certo?".</small>
         </label>
       </div>
-      <p class="aviso" id="listasVazias" hidden>As listas de planta e operador aparecem depois da primeira conexão com o banco central.</p>
+      <p class="aviso" id="listasVazias" hidden></p>
       <div class="acoes"><button class="btn btn-primario" id="btnSalvarPc" type="button">Salvar</button></div>
       <div class="msg" id="msgPc"></div>
     </section>
@@ -69,7 +69,8 @@ $v = fn(string $f) => @filemtime(__DIR__ . '/' . $f) ?: 0;
       <h2>Situação</h2>
       <dl class="kv" id="situacao"><dt>Carregando…</dt><dd></dd></dl>
       <div class="acoes">
-        <button class="btn btn-primario" id="btnRetry" type="button">Tentar sincronizar novamente</button>
+        <button class="btn btn-primario" id="btnAtualizar" type="button">Atualizar rotas agora</button>
+        <button class="btn btn-claro" id="btnRetry" type="button">Tentar sincronizar novamente</button>
       </div>
       <div class="msg" id="msgSit"></div>
     </section>

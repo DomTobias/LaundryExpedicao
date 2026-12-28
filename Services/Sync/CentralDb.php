@@ -16,6 +16,8 @@ final class CentralDb
 
     public const MSG_SEM_TABELAS = 'Abra a tela Expedição no LaundryControl uma vez para criar as tabelas';
 
+    public const MSG_SEM_APPLIED_OPS = 'O usuário do MySQL não consegue criar a tabela lp_sync_applied_ops (falta a permissão CREATE, veja o README)';
+
     public static function isConfigured(?array $cfg = null): bool
     {
         $m = ($cfg ?? AppConfig::get())['mysql'];

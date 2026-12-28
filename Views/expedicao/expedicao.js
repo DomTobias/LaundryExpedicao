@@ -26,7 +26,9 @@
   // ── Estado ────────────────────────────────────────────────────
   let passo = 1;
   let digitado = '';            // peso como o operador digitou, ex.: "1234,5"
-  let estado = null;            // resposta de /api/expedicao/estado
+  let estado = null;            // última resposta VÁLIDA de /api/expedicao/estado (mantida se uma atualização falhar)
+  let estadoFalhou = false;     // a última tentativa falhou (só importa enquanto não houve resposta válida)
+  let ultimoStatus = undefined; // última resposta de /api/sync/status (undefined = ainda não verificou)
   let rotaSel = null;           // chave da rota escolhida
   let gravando = false;         // bloqueia toque duplo no cliente
   let lancamento = null;        // último salvo (passo 4)
@@ -90,10 +92,31 @@
 
   function bloqueado() { return !!motivoBloqueio(); }
 
+  // Motivo de não haver rotas (vem do servidor) → frase curta + código para o TI.
+  // quem: 'ti' (Chame o TI), 'lider' (Chame o líder) ou 'carregando'.
+  const FALTA_TI = { t: 'Falta configurar.', s: 'Chame o TI.', quem: 'ti' };
+  const NAO_IMPORTADAS = { t: 'As rotas ainda não foram importadas.', s: 'Chame o líder.', quem: 'lider' };
+  const MOTIVOS = {
+    mysql:                     { ...FALTA_TI, c: 'MYSQL' },
+    sem_tabelas:               { ...FALTA_TI, c: 'SEM-TABELAS' },
+    erro_banco:                { ...FALTA_TI, c: 'ERRO-BANCO' },
+    escolher_planta:           { ...FALTA_TI, c: 'ESCOLHER-PLANTA' },
+    operador:                  { ...FALTA_TI, c: 'OPERADOR' },
+    aguardando_primeira_carga: { t: 'Carregando as rotas…', s: '', quem: 'carregando', c: '' },
+    sem_planta:                { ...NAO_IMPORTADAS, c: 'SEM-PLANTA' },
+    sem_programacao:           { ...NAO_IMPORTADAS, c: 'SEM-PROGRAMACAO' },
+    sem_rota_hoje:             { t: 'Nenhuma rota para hoje.', s: 'Chame o líder.', quem: 'lider', c: 'SEM-ROTA-HOJE' },
+  };
+
   function motivoBloqueio() {
-    if (!estado) return null;
-    if (estado.falta && estado.falta.length) return { t: 'Falta configurar.', s: 'Chame o TI.' };
-    if (!estado.rotas || !estado.rotas.length) return { t: 'Nenhuma rota para hoje.', s: 'Chame o líder.' };
+    // Sem nenhuma resposta válida o OK fica desligado: carregando, ou falhou.
+    if (!estado) return estadoFalhou
+      ? { t: 'Não consegui abrir as rotas.', s: 'Chame o TI.', quem: 'ti', c: 'ESTADO-FALHOU' }
+      : MOTIVOS.aguardando_primeira_carga;
+    const m = estado.motivo_sem_rotas;
+    if (m) return MOTIVOS[m] || { ...FALTA_TI, c: String(m).toUpperCase() };
+    if (estado.falta && estado.falta.length) return { ...FALTA_TI, c: 'FALTA' };
+    if (!estado.rotas || !estado.rotas.length) return MOTIVOS.sem_rota_hoje;
     return null;
   }
 
@@ -101,8 +124,16 @@
     const m = motivoBloqueio();
     $('bloqueio').hidden = !m;
     $('teclado').hidden = !!m;
-    if (m) { $('bloqueioTitulo').textContent = m.t; $('bloqueioTexto').textContent = m.s; }
+    if (m) {
+      $('bloqueio').classList.toggle('carregando', m.quem === 'carregando');
+      $('bloqueioTitulo').textContent = m.t;
+      $('bloqueioTexto').textContent = m.s;
+      $('bloqueioTexto').hidden = !m.s;
+      $('bloqueioCodigo').textContent = m.c ? `Código: ${m.c}` : '';
+      $('bloqueioCodigo').hidden = !m.c;
+    }
     mostrarPeso();
+    mostrarStatus();
   }
 
   function mostrarRecentes() {
@@ -395,14 +426,19 @@
   async function atualizarEstado() {
     try {
       const j = await api('/api/expedicao/estado');
-      if (!j.success) return;
+      if (!j.success || !Array.isArray(j.rotas)) throw new Error('estado inválido');
       const agora = Date.now();
       (j.recentes || []).forEach(r => { r._expira = agora + (r.segundos_desfazer || 0) * 1000; });
       estado = j;
+      estadoFalhou = false;
       if (passo === 1) { mostrarBloqueio(); mostrarRecentes(); }
       else if (passo === 2 && !modalAberto) redesenhar('rotas', mostrarRotas);
       else if (passo === 3 && !modalAberto && !gravando) redesenhar('clientes', mostrarClientes);
-    } catch { /* servidor local ocupado: tenta de novo no próximo ciclo */ }
+    } catch {
+      // Tenta de novo no próximo ciclo. Se já havia rotas na tela, elas ficam.
+      estadoFalhou = true;
+      if (!estado && passo === 1) mostrarBloqueio();
+    }
   }
 
   // Indicador de conexão: só quatro frases, sem termo técnico.
@@ -423,8 +459,21 @@
   async function atualizarStatus() {
     let s = null;
     try { s = await api('/api/sync/status'); } catch { s = null; }
-    const e = estadoConexao(s);
-    $('status').dataset.estado = e;
+    ultimoStatus = s;
+    mostrarStatus();
+  }
+  // "Tudo certo" só depois da primeira verificação e sem bloqueio na tela.
+  function mostrarStatus() {
+    const st = $('status');
+    if (ultimoStatus === undefined) { st.hidden = true; return; }
+    let e = estadoConexao(ultimoStatus);
+    const b = motivoBloqueio();
+    if (e === 'ok' && b) {
+      if (b.quem !== 'ti') { st.hidden = true; return; }   // carregando ou "chame o líder": a frase já está na tela
+      e = 'ti';
+    }
+    st.hidden = false;
+    st.dataset.estado = e;
     $('statusTexto').textContent = FRASES[e];
   }
 

@@ -11,6 +11,7 @@
  */
 require_once __DIR__ . '/../../Config/database.php';
 require_once __DIR__ . '/../Sync/CentralDb.php';
+require_once __DIR__ . '/../Sync/SyncState.php';
 require_once __DIR__ . '/Regras.php';
 
 final class Lancamentos
@@ -31,9 +32,21 @@ final class Lancamentos
     {
         $cfg ??= AppConfig::get();
         $id = $cfg['expedicao']['planta_id'] ?? null;
-        if ($id) return (int) $id;
+        if ($id) return $this->plantaValida((int) $id) ? (int) $id : null;
         $ativas = $this->db->query('SELECT id FROM planta WHERE ativo = 1')->fetchAll(PDO::FETCH_COLUMN);
         return count($ativas) === 1 ? (int) $ativas[0] : null;
+    }
+
+    /**
+     * A planta escolhida vale se estiver ativa na cópia local. Antes do primeiro recebimento
+     * (nenhuma planta na cópia) a escolha do TI é mantida.
+     */
+    private function plantaValida(int $id): bool
+    {
+        if ((int) $this->db->query('SELECT COUNT(*) FROM planta')->fetchColumn() === 0) return true;
+        $st = $this->db->prepare('SELECT 1 FROM planta WHERE id = ? AND ativo = 1');
+        $st->execute([$id]);
+        return (bool) $st->fetchColumn();
     }
 
     /** O que falta configurar (lista vazia = pode lançar). */
@@ -70,10 +83,86 @@ final class Lancamentos
             'success'           => true,
             'agora'             => date('Y-m-d H:i:s', $this->agora),
             'falta'             => $falta,
+            'motivo_sem_rotas'  => $this->motivoSemRotas($cfg, $falta, $rotas),
+            'nao_enviados'      => (int) $this->db->query("SELECT COUNT(*) FROM expedicao WHERE status_envio = 'aguardando'")->fetchColumn(),
             'peso_max_pergunta' => (float) ($cfg['expedicao']['peso_max_pergunta'] ?? 2000),
             'recentes'          => $this->recentes(),
             'rotas'             => $rotas,
             'ultima_rota'       => $this->ultimaRota(),
+        ];
+    }
+
+    /**
+     * Por que a tela não tem rotas para mostrar (null = há rotas e nada bloqueia).
+     * Uma causa só, na ordem em que o TI precisa resolver:
+     *   mysql                      banco central não configurado ou desligado
+     *   sem_tabelas                faltam tabelas exp_* ou não deu para criar lp_sync_applied_ops
+     *   erro_banco                 o central não respondeu ou recusou, e nunca houve recebimento
+     *   aguardando_primeira_carga  conectando para o primeiro recebimento
+     *   sem_planta                 nenhuma planta ativa no central
+     *   escolher_planta            duas ou mais ativas sem escolha, ou a escolhida foi desativada
+     *   operador                   operador não escolhido ou removido
+     *   sem_programacao            a planta não tem programação ativa (planilha não importada)
+     *   sem_rota_hoje              há programação, mas nenhuma rota para hoje
+     */
+    public function motivoSemRotas(?array $cfg = null, ?array $falta = null, ?array $rotas = null): ?string
+    {
+        $cfg   ??= AppConfig::get();
+        $falta ??= $this->falta($cfg);
+        if (!$falta) {
+            $rotas ??= $this->rotas($this->plantaId($cfg));
+            if ($rotas) return null;
+        }
+        if (in_array('mysql', $falta, true)) return 'mysql';
+
+        $s = new SyncState($this->db);
+        if ($s->get('last_pull_at') === null) {
+            return match ($s->get('mysql_status')) {
+                'schema_missing'        => 'sem_tabelas',
+                'error', 'disconnected' => 'erro_banco',
+                default                 => 'aguardando_primeira_carga',
+            };
+        }
+        if (in_array('planta', $falta, true)) {
+            $ativas = (int) $this->db->query('SELECT COUNT(*) FROM planta WHERE ativo = 1')->fetchColumn();
+            return $ativas === 0 ? 'sem_planta' : 'escolher_planta';
+        }
+        if (in_array('operador', $falta, true)) return 'operador';
+        return $this->itensProgramacao($this->plantaId($cfg)) === 0 ? 'sem_programacao' : 'sem_rota_hoje';
+    }
+
+    /** Itens de programação ativos da planta na cópia local (o recebimento só traz os ativos). */
+    public function itensProgramacao(?int $plantaId): int
+    {
+        if (!$plantaId) return 0;
+        $st = $this->db->prepare('SELECT COUNT(*) FROM rota_programada WHERE planta_id = ?');
+        $st->execute([$plantaId]);
+        return (int) $st->fetchColumn();
+    }
+
+    /** Resumo para o quadro "Situação" das configurações do TI. */
+    public function situacao(): array
+    {
+        $cfg   = AppConfig::get();
+        $falta = $this->falta($cfg);
+        $pid   = $this->plantaId($cfg);
+        $rotas = $this->rotas($pid);
+        $planta = null;
+        if ($pid) {
+            $st = $this->db->prepare('SELECT id, codigo, nome FROM planta WHERE id = ?');
+            $st->execute([$pid]);
+            $planta = $st->fetch() ?: ['id' => $pid, 'codigo' => null, 'nome' => null];
+        }
+        $hoje = date('Y-m-d', $this->agora);
+        return [
+            'motivo_sem_rotas' => $this->motivoSemRotas($cfg, $falta, $falta ? [] : $rotas),
+            'planta'           => $planta,
+            'itens_programacao'=> $this->itensProgramacao($pid),
+            'rotas_hoje'       => count(array_filter($rotas, fn($r) => $r['data_agenda'] === $hoje)),
+            'dia_semana'       => Regras::diaSemana($hoje),
+            'plantas_ativas'   => (int) $this->db->query('SELECT COUNT(*) FROM planta WHERE ativo = 1')->fetchColumn(),
+            'operadores'       => (int) $this->db->query('SELECT COUNT(*) FROM operador')->fetchColumn(),
+            'ja_recebeu'       => (new SyncState($this->db))->get('last_pull_at') !== null,
         ];
     }
 
@@ -158,6 +247,7 @@ final class Lancamentos
             $pode = $r['status_envio'] === 'aguardando' && $r['q_status'] === 'pending' && (int) $r['resta'] > 0;
             return [
                 'uuid'              => $r['uuid'],
+                'status_envio'      => $r['status_envio'],   // aguardando | enviado | conflito | erro
                 'cliente'           => $r['cliente_nome'],
                 'rota'              => $r['rota_nome'] !== '' ? $r['rota_nome'] : $r['rota_codigo'],
                 'peso_kg'           => (float) $r['peso_kg'],

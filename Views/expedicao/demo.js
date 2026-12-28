@@ -10,6 +10,12 @@
 //  /home?demo=madrugada        00:00–05:59: rotas de ontem primeiro ("Saída de ontem")
 //  /home?demo=falha            o lançamento não salva ("Não salvou. Toque de novo.")
 //  /home?demo=17               17 rotas no dia (a primeira com 25 clientes): rolagem e cartões inteiros
+//  /home?demo=carregando       /estado nunca responde ("Carregando as rotas…")
+//  /home?demo=falhou           /estado responde erro 500 ("Não consegui abrir as rotas. Chame o TI.")
+//  /home?demo=m-<motivo>       motivo_sem_rotas do servidor: m-mysql, m-sem_tabelas, m-erro_banco,
+//                              m-aguardando_primeira_carga, m-sem_planta, m-escolher_planta, m-operador,
+//                              m-sem_programacao, m-sem_rota_hoje
+//  /home?demo=conflito         últimos lançamentos com conflito e erro
 //  Abrir direto num passo: &passo=2|3|4 &peso=120,5 &rota=<chave> &modal=pergunta|ja|desfazer
 // ════════════════════════════════════════════════════════════════
 (function () {
@@ -64,18 +70,26 @@
   conta();
 
   let recentes = [
-    { uuid: 'demo-1', cliente: 'HOSPITAL E MATERNIDADE SANTA CASA DE MISERICÓRDIA DE CUIABÁ - UNIDADE II', peso_kg: 120.5, data_hora: hh(14, 32), pode_desfazer: true, segundos_desfazer: 45 },
-    { uuid: 'demo-2', cliente: 'HEMOCENTRO', peso_kg: 45, data_hora: hh(14, 20), pode_desfazer: false, segundos_desfazer: 0 },
-    { uuid: 'demo-3', cliente: 'HP. FEMINA', peso_kg: 88, data_hora: hh(14, 11), pode_desfazer: false, segundos_desfazer: 0 },
+    { uuid: 'demo-1', status_envio: 'aguardando', cliente: 'HOSPITAL E MATERNIDADE SANTA CASA DE MISERICÓRDIA DE CUIABÁ - UNIDADE II', peso_kg: 120.5, data_hora: hh(14, 32), pode_desfazer: true, segundos_desfazer: 45 },
+    { uuid: 'demo-2', status_envio: 'enviado', cliente: 'HEMOCENTRO', peso_kg: 45, data_hora: hh(14, 20), pode_desfazer: false, segundos_desfazer: 0 },
+    { uuid: 'demo-3', status_envio: 'enviado', cliente: 'HP. FEMINA', peso_kg: 88, data_hora: hh(14, 11), pode_desfazer: false, segundos_desfazer: 0 },
   ];
   let ultima = `${hoje}|1961022`;
 
+  const motivo = cenario.startsWith('m-') ? cenario.slice(2) : ({ config: 'operador', semrota: 'sem_rota_hoje' })[cenario] || null;
+  const FALTA = { mysql: ['mysql'], escolher_planta: ['planta'], sem_planta: ['planta'], operador: ['operador'] };
+  if (cenario === 'conflito') {
+    recentes[1].status_envio = 'conflito';
+    recentes[2].status_envio = 'erro';
+  }
   const estado = () => ({
     success: true, agora: `${hoje} ${pad(agora.getHours())}:${pad(agora.getMinutes())}:00`,
-    falta: cenario === 'config' ? ['operador'] : [],
+    falta: FALTA[motivo] || [],
+    motivo_sem_rotas: motivo,
+    nao_enviados: cenario === 'conflito' ? 0 : 2,
     peso_max_pergunta: 2000,
     recentes: recentes.slice(0, 3),
-    rotas: cenario === 'semrota' || cenario === 'config' ? [] : rotas,
+    rotas: motivo ? [] : rotas,
     ultima_rota: ultima,
   });
   const status = () => ({
@@ -84,12 +98,16 @@
     pending: 0, errors: 0, conflicts: 0, due: 0,
   });
 
-  const json = (o, ms = 60) => new Promise(r => setTimeout(() => r(new Response(JSON.stringify(o), { headers: { 'Content-Type': 'application/json' } })), ms));
+  const json = (o, ms = 60, status = 200) => new Promise(r => setTimeout(() => r(new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } })), ms));
   const fetchReal = window.fetch.bind(window);
   window.fetch = function (url, opt = {}) {
     const path = new URL(url, location.href).pathname;
     const body = opt.body ? JSON.parse(opt.body) : {};
-    if (path === '/api/expedicao/estado') return json(estado());
+    if (path === '/api/expedicao/estado') {
+      if (cenario === 'carregando') return new Promise(() => {});
+      if (cenario === 'falhou') return json({ success: false, status: 'error', message: 'Erro ao ler o banco de dados local.' }, 60, 500);
+      return json(estado());
+    }
     if (path === '/api/sync/status') return json(status());
     if (path === '/api/expedicao/lancar') {
       if (cenario === 'falha') return json({ success: false, message: 'Não salvou.' }, 400);
@@ -100,7 +118,7 @@
         const t = new Date();
         c.pronto = true; c.peso_kg = parseFloat(body.peso_kg); c.hora = `${pad(t.getHours())}:${pad(t.getMinutes())}`;
         conta(); ultima = r.chave;
-        const l = { uuid: 'demo-' + Date.now(), cliente: c.nome, rota: r.nome, peso_kg: c.peso_kg, data_hora: `${hoje} ${c.hora}:00`, pode_desfazer: true, segundos_desfazer: 60, _prog: c.programacao_id };
+        const l = { uuid: 'demo-' + Date.now(), status_envio: 'aguardando', cliente: c.nome, rota: r.nome, peso_kg: c.peso_kg, data_hora: `${hoje} ${c.hora}:00`, pode_desfazer: true, segundos_desfazer: 60, _prog: c.programacao_id };
         recentes.forEach(x => { x.pode_desfazer = false; });
         recentes.unshift(l);
         return json({ success: true, lancamento: l }, 350);

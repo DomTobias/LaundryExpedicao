@@ -8,7 +8,8 @@
  *   POST /api/expedicao/desfazer     {uuid}
  *   GET  /api/expedicao/config       planta, operador, computador, peso máximo + listas
  *   POST /api/expedicao/config
- *   GET  /api/expedicao/diagnostico  pendências, erros, conflitos, relógio, última atualização das rotas
+ *   GET  /api/expedicao/diagnostico  pendências, erros, conflitos, relógio, última atualização das rotas, motivo sem rotas
+ *   POST /api/expedicao/atualizar    pede ao serviço de sincronização um recebimento imediato (force_sync)
  */
 require_once __DIR__ . '/../Config/database.php';
 require_once __DIR__ . '/../Services/Expedicao/Lancamentos.php';
@@ -71,6 +72,8 @@ class ExpedicaoController
             'falta'             => $l->falta($cfg),
             'plantas'           => $this->db->query('SELECT id, codigo, nome FROM planta WHERE ativo = 1 ORDER BY nome')->fetchAll(),
             'operadores'        => $this->db->query('SELECT id, nome FROM operador ORDER BY nome')->fetchAll(),
+            'ja_recebeu'        => (new SyncState($this->db))->get('last_pull_at') !== null,
+            'mysql_ativo'       => CentralDb::isConfigured($cfg),
         ]]);
     }
 
@@ -121,6 +124,14 @@ class ExpedicaoController
             'erros'                 => $lista("e.status_envio = 'erro'"),
             'conflitos'             => $this->db->query("SELECT id, record_uuid, message, datetime(created_at, 'localtime') AS created_at, acknowledged FROM sync_conflict ORDER BY id DESC LIMIT 50")->fetchAll(),
             'rotas_locais'          => (int) $this->db->query('SELECT COUNT(*) FROM rota_programada')->fetchColumn(),
+            'situacao'              => (new Lancamentos($this->db))->situacao(),
         ]]);
+    }
+
+    /** "Atualizar rotas agora": o worker faz o recebimento no próximo ciclo (cerca de 1 s). */
+    public function atualizar(): void
+    {
+        (new SyncState($this->db))->set('force_sync', '1');
+        $this->json(['success' => true, 'message' => 'Pedido enviado. As rotas chegam em alguns segundos se o banco central estiver conectado.']);
     }
 }

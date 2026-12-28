@@ -124,6 +124,7 @@ if (str_starts_with($request, '/api/expedicao/')) {
         $method === 'GET'  && $action === 'config'      => $ctrl->getConfig(),
         $method === 'POST' && $action === 'config'      => $ctrl->saveConfig(),
         $method === 'GET'  && $action === 'diagnostico' => $ctrl->diagnostico(),
+        $method === 'POST' && $action === 'atualizar'   => $ctrl->atualizar(),
         default => $ctrl->notFound(),
     };
     exit;
