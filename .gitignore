@@ -1,0 +1,44 @@
+# ── Dados locais (nunca versionar) ───────────────────────────────────
+# Pasta de dados de desenvolvimento: banco, config.json com credenciais, backups, logs
+/data/
+# Bancos SQLite — exceto o esquema legado vazio usado como fixture pelos testes
+*.db
+!/database/laundry_db_sqlite3.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
+bridge.token
+printer.json
+*.log
+*.tmp
+
+# Segredos e certificados
+.env
+.env.*
+*.pfx
+*.p12
+*.pem
+*.key
+*.cer
+
+# Legado: último comprovante impresso (contém dados de clientes) e arquivo temporário de impressão
+/print-bridge/legacy/ultimo_ticket.bin
+/print/print.txt
+
+# ── Desktop: artefatos de build e runtimes baixados ──────────────────
+/desktop/node_modules/
+/desktop/build/
+/desktop/dist/
+/desktop/resources/
+/desktop/.cache/
+/desktop/src-tauri/target/
+/desktop/src-tauri/gen/
+
+# ── Ferramentas, editores e sistema ─────────────────────────────────
+__pycache__/
+*.py[cod]
+.vscode/
+.idea/
+Thumbs.db

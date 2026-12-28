@@ -1,0 +1,14 @@
+# Normaliza quebras de linha no repositório (LF) e mantém CRLF onde o Windows exige.
+* text=auto
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+*.vbs text eol=crlf
+*.nsh text eol=crlf
+
+# Binários
+*.db binary
+*.ico binary
+*.png binary
+*.woff2 binary
+*.bin binary
