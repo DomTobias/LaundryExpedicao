@@ -103,7 +103,7 @@ final class Lancamentos
      *   escolher_planta            duas ou mais ativas sem escolha, ou a escolhida foi desativada
      *   operador                   operador não escolhido ou removido
      *   sem_programacao            a planta não tem programação ativa (planilha não importada)
-     *   sem_rota_hoje              há programação, mas nenhuma rota para hoje
+     *   sem_rota_hoje              há programação, mas nenhuma rota para hoje nem para amanhã
      */
     public function motivoSemRotas(?array $cfg = null, ?array $falta = null, ?array $rotas = null): ?string
     {
@@ -166,7 +166,11 @@ final class Lancamentos
         ];
     }
 
-    /** Rotas disponíveis agora: na madrugada, primeiro as de ontem (noturnas) que ainda têm pendente. */
+    /**
+     * Rotas disponíveis agora: na madrugada, primeiro as de ontem (noturnas) que ainda têm pendente;
+     * depois as de hoje e as de amanhã (o expedidor adianta rotas na véspera, como no SCANOUT).
+     * Depois de amanhã não entra: o LaundryControl só aceita lançamento a partir da véspera.
+     */
     public function rotas(?int $plantaId): array
     {
         if (!$plantaId) return [];
@@ -174,20 +178,16 @@ final class Lancamentos
         $out   = [];
         if (Regras::madrugada($this->agora)) {
             $ontem = date('Y-m-d', strtotime($hoje . ' -1 day'));
-            foreach ($this->rotasDoDia($plantaId, $ontem, true) as $r) {
+            foreach ($this->rotasDoDia($plantaId, $ontem, 'ontem') as $r) {
                 if ($r['prontos'] < $r['total']) $out[] = $r;
             }
         }
-        $out = array_merge($out, $this->rotasDoDia($plantaId, $hoje, false));
-
-        // Código da rota só aparece quando dois nomes se repetem.
-        $nomes = array_count_values(array_map(fn($r) => mb_strtoupper($r['nome']), array_filter($out, fn($r) => $r['nome'] !== '')));
-        foreach ($out as &$r) $r['mostrar_codigo'] = $r['nome'] === '' || ($nomes[mb_strtoupper($r['nome'])] ?? 0) > 1;
-        unset($r);
-        return $out;
+        $amanha = date('Y-m-d', strtotime($hoje . ' +1 day'));
+        return array_merge($out, $this->rotasDoDia($plantaId, $hoje, 'hoje'), $this->rotasDoDia($plantaId, $amanha, 'amanha'));
     }
 
-    private function rotasDoDia(int $plantaId, string $data, bool $ontem): array
+    /** @param 'ontem'|'hoje'|'amanha' $quando */
+    private function rotasDoDia(int $plantaId, string $data, string $quando): array
     {
         $sql = 'SELECT p.id, p.rota_codigo, p.rota_nome, p.cliente_nome, p.horario_rota, p.sequencia,
                        e.peso_kg AS l_peso, e.data_hora AS l_hora,
@@ -197,14 +197,14 @@ final class Lancamentos
              LEFT JOIN situacao_dia s ON s.programacao_id = p.id AND s.data_agenda = :d2
                  WHERE p.planta_id = :p AND p.dia_semana = :dia';
         $params = [':d' => $data, ':d2' => $data, ':p' => $plantaId, ':dia' => Regras::diaSemana($data)];
-        if ($ontem) { $sql .= ' AND p.horario_rota >= :desde'; $params[':desde'] = Regras::ONTEM_SAIDA_DESDE; }
+        if ($quando === 'ontem') { $sql .= ' AND p.horario_rota >= :desde'; $params[':desde'] = Regras::ONTEM_SAIDA_DESDE; }
         $st = $this->db->prepare($sql);
         $st->execute($params);
 
         $rotas = [];
         foreach ($st->fetchAll() as $c) {
             $k = $c['rota_codigo'];
-            $rotas[$k] ??= ['chave' => "$data|$k", 'data_agenda' => $data, 'ontem' => $ontem, 'codigo' => $k,
+            $rotas[$k] ??= ['chave' => "$data|$k", 'data_agenda' => $data, 'ontem' => $quando === 'ontem', 'amanha' => $quando === 'amanha', 'codigo' => $k,
                             'nome' => trim((string) $c['rota_nome']), 'saida' => null, 'total' => 0, 'prontos' => 0, 'clientes' => []];
             $r = &$rotas[$k];
             if ($c['horario_rota'] !== null && ($r['saida'] === null || $c['horario_rota'] < $r['saida'])) $r['saida'] = $c['horario_rota'];
@@ -288,7 +288,7 @@ final class Lancamentos
         $plantaId = $this->plantaId($cfg);
         $opId     = (int) $cfg['expedicao']['operador_id'];
 
-        // A rota precisa estar entre as que a tela pode mostrar agora (hoje, ou ontem na madrugada).
+        // A rota precisa estar entre as que a tela pode mostrar agora (hoje, amanhã, ou ontem na madrugada).
         $rota = null; $cli = null;
         foreach ($this->rotas($plantaId) as $r) {
             if ($r['data_agenda'] !== $dataAgenda) continue;
@@ -320,11 +320,11 @@ final class Lancamentos
                      ->execute([$uuid, $programacaoId, $plantaId, $dataAgenda, $dados['data_hora'], $dados['peso_kg'], $opId,
                                 $p['rota_codigo'], $p['rota_nome'], $p['cliente_nome'], $computador, $dataHora]);
             $localId = (int) $this->db->lastInsertId();
-            // O envio só começa depois do prazo do Desfazer.
+            // O envio só começa depois do prazo do Desfazer e nunca antes do dia da rota.
             $this->db->prepare("INSERT INTO sync_queue (tabela, record_uuid, local_id, operacao, payload, next_attempt_at)
                                 VALUES ('exp_expedicao', ?, ?, 'INSERT', NULL,
-                                        strftime('%Y-%m-%d %H:%M:%f','now', '+' || ? || ' seconds'))")
-                     ->execute([$uuid, $localId, $this->prazoDesfazer()]);
+                                        MAX(strftime('%Y-%m-%d %H:%M:%f','now', '+' || ? || ' seconds'), ?))")
+                     ->execute([$uuid, $localId, $this->prazoDesfazer(), Regras::inicioDoDiaUtc($dataAgenda)]);
             $this->db->exec('COMMIT');
         } catch (PDOException $e) {
             $this->db->exec('ROLLBACK');
@@ -339,6 +339,7 @@ final class Lancamentos
             'uuid'              => $uuid,
             'cliente'           => $p['cliente_nome'],
             'rota'              => $rota['nome'] !== '' ? $rota['nome'] : $rota['codigo'],
+            'rota_codigo'       => $rota['codigo'],
             'peso_kg'           => $dados['peso_kg'],
             'data_hora'         => $dados['data_hora'],
             'pode_desfazer'     => true,

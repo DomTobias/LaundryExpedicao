@@ -469,10 +469,12 @@ check('programação toda inativa: sem_programacao', $motivo(computador($my, $ag
 
 resetCentral($admin);
 $admin->exec('DELETE FROM exp_rota_programacao WHERE dia_semana = 1');   // $D é segunda-feira
+check('sem rota hoje, mas com rota amanhã: não bloqueia', $motivo(computador($my, $agora), $agora) === null);
+$admin->exec('DELETE FROM exp_rota_programacao WHERE dia_semana = 2');
 $db = computador($my, $agora);
-check('há programação, mas não para segunda: sem_rota_hoje', $motivo($db, $agora) === 'sem_rota_hoje');
+check('há programação, mas não para segunda nem terça: sem_rota_hoje', $motivo($db, $agora) === 'sem_rota_hoje');
 $si = (new Lancamentos($db, $agora))->situacao();
-check('situação para o TI: planta, itens e rotas de hoje', ($si['planta']['id'] ?? null) === 1 && $si['itens_programacao'] === 30 && $si['rotas_hoje'] === 0 && $si['dia_semana'] === 1,
+check('situação para o TI: planta, itens e rotas de hoje', ($si['planta']['id'] ?? null) === 1 && $si['itens_programacao'] === 25 && $si['rotas_hoje'] === 0 && $si['dia_semana'] === 1,
       json_encode($si, JSON_UNESCAPED_UNICODE));
 
 // Últimos lançamentos com a situação verdadeira.
@@ -484,6 +486,50 @@ $db->exec("UPDATE expedicao SET status_envio = 'conflito'");
 $rec = (new Lancamentos($db, $agora))->estado()['recentes'];
 check('recentes devolve status_envio (conflito)', ($rec[0]['status_envio'] ?? null) === 'conflito', json_encode($rec));
 check('nao_enviados conta só aguardando', (new Lancamentos($db, $agora))->estado()['nao_enviados'] === 0);
+
+// ════════════════════════════════════════════════════════════════
+echo "\n14. Rota de amanhã: lança na véspera, envia só no dia dela\n";
+$fila = fn(PDO $db) => (int) v($db, "SELECT COUNT(*) FROM sync_queue WHERE status = 'pending'");
+resetCentral($admin);
+$A   = '2026-12-22';
+$db  = computador($my, $agora);
+$est = (new Lancamentos($db, $agora))->estado();
+$datas = array_column($est['rotas'], 'data_agenda');
+check('rotas de hoje primeiro, depois as de amanhã', $datas === [$D, $D, $A, $A], json_encode($datas));
+check('depois de amanhã não aparece', max($datas) === $A);
+$ra = rota($est, '1961011', $A);
+check('marcada "amanha", a de hoje não', $ra['amanha'] === true && rota($est, '1961011', $D)['amanha'] === false);
+$l = (new Lancamentos($db, $agora))->lancar(cliente($ra, 'SANTA CASA')['programacao_id'], $A, '64,2');
+check('lança na véspera', $l['success'] === true && $l['lancamento']['rota_codigo'] === '1961011', json_encode($l, JSON_UNESCAPED_UNICODE));
+$est = (new Lancamentos($db, $agora))->estado();
+check('pronto só na rota de amanhã', cliente(rota($est, '1961011', $A), 'SANTA CASA')['pronto'] === true && cliente(rota($est, '1961011', $D), 'SANTA CASA')['pronto'] === false);
+$x = (new Lancamentos($db, $agora))->lancar(cliente($ra, 'SANTA CASA')['programacao_id'], '2026-12-29', '1');
+check('dia fora de hoje/amanhã é recusado', $x['success'] === false && $x['motivo'] === 'sumiu');
+vencerPrazo($db);
+check('na véspera não envia, mesmo com o prazo vencido', (new ExpedicaoSync($db, $my(), $agora))->push() === 0 && $fila($db) === 1);
+check('às 23:59 ainda não envia', (new ExpedicaoSync($db, $my(), $t("$D 23:59:59")))->push() === 0);
+check('nada no central, nenhum erro', (int) v($admin, 'SELECT COUNT(*) FROM exp_expedicao') === 0 && (int) v($admin, 'SELECT COUNT(*) FROM exp_agenda') === 0 && v($db, 'SELECT status_envio FROM expedicao') === 'aguardando');
+// Um lançamento de hoje não fica preso atrás do de amanhã.
+(new Lancamentos($db, $agora))->lancar(cliente(rota($est, '1961011', $D), 'HEMOCENTRO')['programacao_id'], $D, '45');
+vencerPrazo($db);
+check('lançamento de hoje passa na frente', (new ExpedicaoSync($db, $my(), $agora))->push() === 1 && v($db, "SELECT status_envio FROM expedicao WHERE cliente_nome = 'HEMOCENTRO'") === 'enviado');
+check('00:00:05 do dia da rota: envia', (new ExpedicaoSync($db, $my(), $t("$A 00:00:05")))->push() === 1);
+$c = q($admin, "SELECT a.data, e.data_hora, e.peso_kg FROM exp_expedicao e JOIN exp_agenda a ON a.id = e.agenda_id WHERE a.data = '$A'");
+check('central: dia da rota, com a hora real da véspera', count($c) === 1 && $c[0]['data_hora'] === "$D 14:32:00" && $c[0]['peso_kg'] === '64.20', json_encode($c));
+check('agenda do dia da rota inteira (5 itens)', (int) v($admin, 'SELECT COUNT(*) FROM exp_agenda WHERE data = ?', [$A]) === 5);
+(new ExpedicaoSync($db, $my(), $t("$A 08:00:00")))->pull();
+check('no dia, o cliente continua pronto', cliente(rota((new Lancamentos($db, $t("$A 08:00:00")))->estado(), '1961011', $A), 'SANTA CASA')['pronto'] === true);
+
+// Horário da fila e "Tentar sincronizar novamente", com o relógio real.
+$real = time(); $am = date('Y-m-d', strtotime(date('Y-m-d', $real) . ' +1 day'));
+$db = computador($my, $real);
+$l = (new Lancamentos($db, $real))->lancar(cliente(rota((new Lancamentos($db, $real))->estado(), '1961011', $am), 'SANTA CASA')['programacao_id'], $am, '7');
+$meia = Regras::inicioDoDiaUtc($am);
+check('fila marcada para 00:00 do dia da rota', v($db, 'SELECT next_attempt_at FROM sync_queue') >= $meia, (string) v($db, 'SELECT next_attempt_at FROM sync_queue'));
+check('Desfazer vale por 60 s também na rota de amanhã', (new Lancamentos($db, $real))->recentes()[0]['pode_desfazer'] === true);
+ExpedicaoSync::reativar($db, 60);
+check('"Tentar sincronizar novamente" não adianta a rota de amanhã', v($db, 'SELECT next_attempt_at FROM sync_queue') >= $meia);
+check('desfazer apaga', (new Lancamentos($db, $real))->desfazer($l['lancamento']['uuid'])['success'] === true && (int) v($db, 'SELECT COUNT(*) FROM sync_queue') === 0);
 
 limparCentral($admin);
 done();

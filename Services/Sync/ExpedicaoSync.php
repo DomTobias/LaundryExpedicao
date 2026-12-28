@@ -132,7 +132,7 @@ final class ExpedicaoSync
 
     /**
      * "Tentar sincronizar novamente": erros voltam para a fila e esperas são encurtadas,
-     * mas nunca antes do fim do prazo do Desfazer (created_at + undo_seconds). Devolve quantos erros voltaram.
+     * mas nunca antes do fim do prazo do Desfazer (created_at + undo_seconds) nem do dia da rota. Devolve quantos erros voltaram.
      */
     public static function reativar(PDO $local, int $undo): int
     {
@@ -144,6 +144,12 @@ final class ExpedicaoSync
                            WHERE status_envio = 'erro' AND uuid IN (SELECT record_uuid FROM sync_queue WHERE status = 'error')");
             $n = $local->exec("UPDATE sync_queue SET status = 'pending', attempts = 0, next_attempt_at = $libera WHERE status = 'error'");
             $local->exec("UPDATE sync_queue SET next_attempt_at = $libera WHERE status = 'pending' AND next_attempt_at > $libera");
+            // Rota de amanhã continua esperando o dia dela.
+            $fut = $local->prepare('SELECT DISTINCT data_agenda FROM expedicao WHERE status_envio = \'aguardando\' AND data_agenda > ?');
+            $fut->execute([date('Y-m-d')]);
+            $upd = $local->prepare("UPDATE sync_queue SET next_attempt_at = MAX(next_attempt_at, ?)
+                                     WHERE status = 'pending' AND record_uuid IN (SELECT uuid FROM expedicao WHERE data_agenda = ?)");
+            foreach ($fut->fetchAll(PDO::FETCH_COLUMN) as $d) $upd->execute([Regras::inicioDoDiaUtc($d), $d]);
             $local->exec('COMMIT');
         } catch (Throwable $e) {
             $local->exec('ROLLBACK');
@@ -163,10 +169,14 @@ final class ExpedicaoSync
     /** Envia UM lançamento. false = nada a enviar agora. */
     public function pushUm(): bool
     {
-        $item = $this->local->query("SELECT * FROM sync_queue
-                                      WHERE status = 'pending' AND tabela = 'exp_expedicao'
-                                        AND next_attempt_at <= strftime('%Y-%m-%d %H:%M:%f','now')
-                                   ORDER BY id LIMIT 1")->fetch();
+        // Rota de amanhã espera o dia dela: o LaundryControl só tem agenda até hoje e recusaria.
+        $sel = $this->local->prepare("SELECT * FROM sync_queue
+                                       WHERE status = 'pending' AND tabela = 'exp_expedicao'
+                                         AND next_attempt_at <= strftime('%Y-%m-%d %H:%M:%f','now')
+                                         AND NOT EXISTS (SELECT 1 FROM expedicao e WHERE e.uuid = record_uuid AND e.data_agenda > ?)
+                                    ORDER BY id LIMIT 1");
+        $sel->execute([date('Y-m-d', $this->agora())]);
+        $item = $sel->fetch();
         if (!$item) return false;
 
         // Marca "enviando" de forma condicional: a partir daqui o Desfazer não apaga mais.

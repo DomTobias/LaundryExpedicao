@@ -27,6 +27,12 @@ final class Regras
         return (int) date('N', strtotime($data));
     }
 
+    /** 00:00 local do dia, em UTC, no formato dos horários da fila (sync_queue.next_attempt_at). */
+    public static function inicioDoDiaUtc(string $data): string
+    {
+        return gmdate('Y-m-d H:i:s', strtotime($data . ' 00:00:00')) . '.000';
+    }
+
     public static function madrugada(?int $agora = null): bool
     {
         return date('H:i:s', $agora ?? time()) < self::MADRUGADA_ATE;
