@@ -1,227 +1,174 @@
-# LaundryProduction — Desktop (local-first)
+# LaundryExpedição
 
-Aplicativo desktop para Windows do Laundry Production: pesagem, secagem, peso de entrada,
-limpeza de felpas, cadastros e dashboard. A interface e o MVC em PHP do sistema web foram
-preservados; o aplicativo funciona **sem servidor web, sem internet e sem depender do MySQL**.
-Tudo é gravado num banco SQLite local e sincronizado automaticamente com o MySQL central.
+Aplicativo Windows para registrar o **peso expedido por cliente e por rota** na expedição da lavanderia.
+Os lançamentos vão para o **Farol da Expedição** do LaundryControl (tabelas `exp_*` do MySQL central).
 
-## ⬇️ Download
+O operador faz só isto:
 
-**[Baixar o instalador — LaundryProduction-Setup.exe](https://github.com/DomTobias/LaundryProduction_Desktop/releases/latest/download/LaundryProduction-Setup.exe)**
-(Windows 10/11, 64 bits) · [hash SHA-256](https://github.com/DomTobias/LaundryProduction_Desktop/releases/latest/download/LaundryProduction-Setup.exe.sha256)
-· [todas as versões](https://github.com/DomTobias/LaundryProduction_Desktop/releases)
+1. digita o peso → **OK**
+2. toca na **rota**
+3. toca no **cliente** — o toque já salva
+4. vê **Salvo!** e volta sozinho para o peso (ou toca em **Próximo peso**)
 
-| Documento | Conteúdo |
+Não há login, menu, tabela nem filtro. O **Desfazer** vale por 60 segundos. Correções depois disso
+são feitas pelo administrador na tela Expedição do LaundryControl.
+
+O aplicativo funciona **sem internet**: tudo é salvo primeiro neste computador (SQLite) e enviado
+ao MySQL central quando houver conexão. Ele pode ser instalado ao lado do LaundryProduction sem
+interferir nele (pasta, registro, dados e identificador são diferentes).
+
+---
+
+## Instalação
+
+1. Execute `LaundryExpedicao-Setup.exe` (pede permissão de administrador).
+   Instala em `C:\Program Files\LaundryExpedicao` para todos os usuários do computador.
+   O WebView2 Runtime é instalado só se faltar (Windows 10/11 atualizados já têm).
+2. Abra **LaundryExpedição** pelo atalho. A tela abre em tela cheia, no passo do peso.
+3. Enquanto não estiver configurado, a tela mostra **"Falta configurar. Chame o TI."** e não aceita lançamentos.
+
+Conferência do instalador: `LaundryExpedicao-Setup.exe.sha256` (SHA-256).
+
+Desinstalar: Painel de Controle → Programas → LaundryExpedição. Os dados em
+`%LOCALAPPDATA%\LaundryExpedicao` **ficam** (pode haver lançamentos ainda não enviados);
+apague a pasta manualmente se quiser.
+
+## Configuração inicial (TI)
+
+Na tela do operador, **segure a engrenagem** (canto inferior direito) **por 3 segundos**.
+
+1. **Banco central (MySQL do LaundryControl):** servidor, porta, banco, usuário e senha.
+   Marque *Enviar e receber dados do banco central*, use **Testar conexão** e **Salvar**.
+   A senha é protegida com a criptografia do Windows (DPAPI) e nunca é exibida.
+2. Espere alguns segundos: as listas de **planta** e **operador** chegam do banco central.
+3. **Este computador:**
+   - **Nome do computador** — ex.: `Expedição 1`. No LaundryControl aparece como `Desktop: Expedição 1`.
+   - **Planta** — escolhida sozinha quando só existe uma ativa.
+   - **Operador padrão** — vai em `exp_expedicao.id_operador` de todos os lançamentos deste computador.
+   - **Peso máximo sem pergunta** — padrão 2.000 kg; acima disso a tela pergunta "Está certo?".
+     Acima de 50.000 kg o peso é recusado (mesmo limite do LaundryControl).
+4. **Voltar para a expedição.**
+
+Antes, no LaundryControl: abra a tela **Expedição** uma vez (cria as tabelas `exp_*`) e importe a
+planilha de rotas (define `planta.agenda_inicio`). Sem as tabelas, as configurações mostram
+*"Abra a tela Expedição no LaundryControl uma vez para criar as tabelas"*. Este aplicativo
+**nunca** cria nem altera tabelas `exp_*`.
+
+A tela de configurações também mostra: última atualização das rotas, diferença do relógio para o
+servidor (alerta acima de 5 minutos), lançamentos aguardando envio, com erro e em conflito,
+**Tentar sincronizar novamente**, backups e o botão **Sair do aplicativo**.
+
+## Permissões do usuário MySQL
+
+Crie um usuário só para este aplicativo (troque `laundry`, o host e a senha):
+
+```sql
+CREATE USER 'laundry_exp'@'192.168.%' IDENTIFIED BY '<senha forte>';
+
+-- leitura
+GRANT SELECT ON laundry.planta               TO 'laundry_exp'@'192.168.%';
+GRANT SELECT ON laundry.operador             TO 'laundry_exp'@'192.168.%';
+GRANT SELECT ON laundry.cliente              TO 'laundry_exp'@'192.168.%';
+GRANT SELECT ON laundry.exp_rota_programacao TO 'laundry_exp'@'192.168.%';
+-- agenda do dia (gerada igual ao LaundryControl: inclui, atualiza e retira itens de hoje)
+GRANT SELECT, INSERT, UPDATE, DELETE ON laundry.exp_agenda TO 'laundry_exp'@'192.168.%';
+-- lançamentos e auditoria
+GRANT SELECT, INSERT ON laundry.exp_expedicao TO 'laundry_exp'@'192.168.%';
+GRANT INSERT         ON laundry.exp_auditoria TO 'laundry_exp'@'192.168.%';
+-- idempotência dos envios: a tabela é criada na primeira execução, se ainda não existir
+-- (é a mesma usada pelo LaundryProduction)
+GRANT CREATE, SELECT, INSERT ON laundry.lp_sync_applied_ops TO 'laundry_exp'@'192.168.%';
+```
+
+Não é preciso `UPDATE`/`DELETE` em `exp_expedicao`: cancelar e corrigir é tarefa do administrador
+no LaundryControl. `GET_LOCK` (usado na geração da agenda) não exige permissão.
+
+## Como funciona no dia a dia
+
+- **Rotas do dia** vêm da programação do LaundryControl (`exp_rota_programacao`), em ordem de
+  horário de saída. Rota completa fica verde com **Tudo pronto**. A rota usada por último tem a
+  borda mais grossa. O código da rota só aparece quando dois nomes se repetem.
+- **Clientes** em ordem de sequência; os já lançados vão para o fim, em verde, com peso e hora.
+  Tocar num cliente pronto só mostra quando e quanto foi lançado.
+- **Um lançamento por cliente, por rota, por dia** (o peso é o total). Se dois computadores lançarem
+  o mesmo cliente, vale o primeiro que chegar ao banco central; o outro aparece em *Conflitos*.
+- **Cancelamento no LaundryControl** devolve o cliente para pendente em até 30 segundos.
+- **Madrugada:** entre 00:00 e 05:59 aparecem primeiro as rotas de ontem com saída a partir das
+  18:00 que ainda têm cliente pendente (etiqueta *Saída de ontem*); o lançamento conta no dia da rota.
+- **Tela parada** nos passos de rota ou cliente: volta ao peso em 60 segundos, com contagem nos últimos 10.
+- **Indicador de conexão:** *Tudo certo*, *Enviando…*, *Sem internet. Pode continuar trabalhando.*
+  ou *Chame o TI* (erro, serviço parado ou falta configurar).
+- **Envio:** cada lançamento é enviado 60 segundos depois do toque (prazo do Desfazer), um por vez.
+  A programação e a situação do dia são recebidas a cada 30 segundos.
+- **"Nenhuma rota para hoje. Chame o líder."** — não há programação para hoje nesta planta.
+
+## Dados no computador
+
+`%LOCALAPPDATA%\LaundryExpedicao\` (por usuário do Windows):
+
+| Arquivo | Conteúdo |
 |---|---|
-| [ARCHITECTURE.md](ARCHITECTURE.md) | Componentes, inicialização, sincronização, impressão (diagramas Mermaid) |
-| [SECURITY.md](SECURITY.md) | Modelo de segurança, processos/conexões/arquivos criados (Cortex/Rapid7), pendências de homologação |
-| [DEPENDENCIES.md](DEPENDENCIES.md) | Dependências, versões, origem, licenças e resultado das auditorias |
-| [docs/ANALISE_E_PLANO.md](docs/ANALISE_E_PLANO.md) | Análise do sistema web original e plano de migração (histórico) |
+| `expedicao.db` | Banco SQLite (lançamentos, fila de envio, cópia da programação) |
+| `config.json` | Configuração (senha do MySQL protegida por DPAPI) |
+| `backups\` | Cópia diária do banco (30 mantidas) e antes de cada migração |
+| `logs\` | `launcher.log`, `sync.log`, `expedicao.log`, `app.log` (sem senhas) |
 
----
-
-## 1. Instalação (usuário final)
-
-**Requisitos:** Windows 10 (1809+) ou Windows 11, 64 bits. PHP, Python e as bibliotecas vêm no
-pacote; nenhuma ferramenta de desenvolvimento é necessária. O Microsoft Edge WebView2 Runtime já
-vem no Windows 11 e no Windows 10 atualizado; se faltar, o instalador o instala (só nesse caso é
-preciso internet).
-
-1. Execute `LaundryProduction-Setup.exe` (pede permissão de administrador).
-2. Pasta padrão: `C:\Program Files\LaundryProduction`.
-3. São criados atalhos no **Menu Iniciar** e na **Área de Trabalho**.
-4. Abra **LaundryProduction**. Na primeira abertura o banco local é criado automaticamente.
-
-Instalação silenciosa (implantação corporativa): `LaundryProduction-Setup.exe /S`
-(sem atalho na Área de Trabalho: `/NS`; pasta alternativa: `/D=C:\Caminho\LaundryProduction`,
-sempre como último parâmetro).
-
-Confira a integridade do instalador com o arquivo `LaundryProduction-Setup.exe.sha256`:
-```powershell
-Get-FileHash .\LaundryProduction-Setup.exe -Algorithm SHA256
-```
-
-### Atualização
-Execute o instalador da versão nova por cima. O aplicativo aberto é detectado e fechado pelo
-instalador. Os dados não são tocados (ficam fora da pasta de instalação) e as migrações do banco
-rodam automaticamente na abertura seguinte, sempre com backup `pre-migration` antes.
-
-A versão **1.0.x** era instalada por usuário em `%LOCALAPPDATA%\Programs\Laundry Production`.
-O instalador 1.1.0+ remove essa instalação antiga do usuário que está instalando (atalhos incluídos)
-e mantém os dados. Em computadores com vários usuários que tinham a 1.0.x, cada um deve
-desinstalar a cópia antiga em *Configurações → Aplicativos* (os dados são preservados).
-
-### Desinstalação
-*Configurações → Aplicativos → LaundryProduction → Desinstalar* (ou *Painel de Controle →
-Programas*). Silenciosa: `"C:\Program Files\LaundryProduction\uninstall.exe" /S`.
-
-O desinstalador remove o programa e os atalhos. **Os dados do usuário são mantidos** em
-`%LOCALAPPDATA%\LaundryProduction` (banco, configurações, backups, logs) para não perder registros
-ainda não sincronizados. Para removê-los definitivamente, depois de confirmar que a fila de
-sincronização está vazia, apague essa pasta manualmente. A opção "excluir dados do aplicativo" do
-desinstalador apaga apenas os dados da WebView (`%LOCALAPPDATA%\br.com.laundryproduction.desktop` e
-`%APPDATA%\br.com.laundryproduction.desktop`).
-
----
-
-## 2. Onde ficam os dados
-
-`%LOCALAPPDATA%\LaundryProduction\` (ex.: `C:\Users\<usuário>\AppData\Local\LaundryProduction`),
-uma pasta por usuário do Windows, fora de `Program Files`.
-
-| Item | Caminho |
-|---|---|
-| Banco SQLite | `laundry.db` (+ `laundry.db-wal`, `laundry.db-shm`) |
-| Configuração (MySQL, sincronização) | `config.json` (senha protegida por DPAPI) |
-| Configuração de impressão | `printer.json` |
-| Backups | `backups\` (diário + antes de migrações e restaurações; mantém os 30 mais recentes) |
-| Logs | `logs\` (`launcher.log`, `migrate.log`, `php-server.log`, `php-error.log`, `sync.log`, `sync-worker.out.log`, `print.log`, `print-bridge.log`, `print-bridge.out.log`, `backup.log`, `app.log`) |
-
-Na versão portátil (`LaundryProduction-<versão>-portable.zip`) tudo fica em `data\` ao lado do executável.
-
-Se existir o banco legado (`database/laundry_db_sqlite3.db` copiado como `laundry.db`), ele é
-convertido na primeira abertura preservando os registros.
-
----
-
-## 3. Uso
-
-### MySQL central e sincronização
-Tela inicial → engrenagem → **Conexão e sincronização** (ou clique no indicador de conexão).
-Informe servidor, porta, banco, usuário e senha → **Testar conexão** → **Salvar**.
-
-- A senha é protegida pela DPAPI do Windows (só o mesmo usuário Windows consegue lê-la), nunca é
-  exibida nem enviada à interface. Não há credencial fixa no código.
-- Para manter a senha salva, deixe o campo em branco. Ao **alterar servidor, porta ou usuário** é
-  obrigatório informar a senha novamente (a senha salva nunca é enviada a outro servidor).
-- Permissões necessárias do usuário MySQL: `SELECT, INSERT, UPDATE, DELETE, CREATE` no banco.
-
-**Indicador de conexão** (canto inferior esquerdo): verde = conectado; vermelho = trabalhando
-localmente; anel girando = sincronizando; número = registros aguardando (vermelho se houver erro).
-Clique para ver detalhes, conflitos e o botão **Tentar sincronizar novamente**.
-Funcionamento detalhado: [ARCHITECTURE.md § Sincronização](ARCHITECTURE.md#sincronização).
-
-### Impressora
-Tela inicial → engrenagem → **Configurações de impressão**: escolha uma impressora instalada no
-Windows, papel (80/58 mm), colunas, alinhamento, margens, corte, página de código, modelo
-(`Pesagem — padrão`, idêntico byte a byte ao comprovante original, ou `Pesagem — compacto`),
-cabeçalho, campos e rodapé. Há prévia ao vivo, impressão de teste e de exemplo.
-
-A impressão é RAW (ESC/POS) pelo spooler do Windows. O aplicativo só informa sucesso quando o
-trabalho sai da fila; impressora offline/pausada/com erro gera mensagem clara.
-
-### Backup e restauração
-- Automático: um por dia (primeira abertura) e antes de qualquer migração de esquema.
-- Manual: *Conexão e sincronização* → **Criar backup agora**.
-- Restaurar (com o aplicativo fechado), usando o PHP instalado:
+Restaurar um backup: feche o aplicativo e, no PowerShell do mesmo usuário Windows:
 
 ```powershell
-$app = "C:\Program Files\LaundryProduction"
-& "$app\php\php.exe" -c "$app\php\php.ini" -d "extension_dir=$app\php\ext" "$app\app\Services\Database\cli.php" list-backups
-& "$app\php\php.exe" -c "$app\php\php.ini" -d "extension_dir=$app\php\ext" "$app\app\Services\Database\cli.php" restore laundry_20261108_101923_daily.db
+$env:LE_DATA_DIR = "$env:LOCALAPPDATA\LaundryExpedicao"
+$i = 'C:\Program Files\LaundryExpedicao'
+& "$i\php\php.exe" -c "$i\php\php.ini" -d extension_dir="$i\php\ext" "$i\app\Services\Database\cli.php" restore "$env:LE_DATA_DIR\backups\<arquivo>.db"
 ```
-O estado atual é salvo como `pre-restore` antes de substituir. Outros comandos: `backup`, `check`
-(integridade, chaves estrangeiras, fila, contagens), `migrate`.
+
+O estado anterior fica salvo como backup `pre-restore`.
 
 ---
 
-## 4. Diagnóstico
+## Desenvolvimento
 
-| Sintoma | Verificar |
-|---|---|
-| "Não foi possível iniciar o aplicativo" | `logs\launcher.log`, `logs\migrate.log`, `logs\php-server.log`. Antivírus/EDR bloqueando `php.exe`/`pythonw.exe` em `C:\Program Files\LaundryProduction` (ver [SECURITY.md](SECURITY.md#compatibilidade-com-cortex-xdr-e-rapid7)). |
-| Indicador vermelho | `logs\sync.log`, rede/firewall até a porta 3306, credenciais. O trabalho continua localmente. |
-| "Sincronização parada" | O serviço caiu repetidamente: `sync-worker.out.log` e `php-error.log`; reabra o aplicativo. |
-| Registros "com erro" | O painel do indicador mostra tabela e mensagem; corrija e clique em *Tentar sincronizar novamente*. |
-| Impressora não aparece | Instale o driver no Windows e clique em *Atualizar impressoras*. |
-| "Impressora indisponível: offline" | Cabo/energia; no Windows, desmarque *Usar impressora offline*. |
-| Acentos errados no papel | Configurações de impressão → Acentuação → *Forçar página de código 858*. |
-
-Os logs não contêm senhas.
-
----
-
-## 5. Desenvolvimento
-
-**Ferramentas (somente na máquina de desenvolvimento):** Rust (toolchain MSVC), Visual Studio
-Build Tools 2022 com "Desenvolvimento para desktop com C++", Node.js 18+, PowerShell 5.1+.
-PHP 8.5 local é útil para rodar os testes.
+Pré-requisitos: Rust (MSVC), Visual Studio Build Tools (C++), Node.js. PHP 8.5 local para os testes.
 
 ```powershell
-winget install Rustlang.Rustup
-winget install Microsoft.VisualStudio.2022.BuildTools --override "--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
-winget install OpenJS.NodeJS.LTS
+powershell -ExecutionPolicy Bypass -File desktop\scripts\dev.ps1            # janela desktop com o código do projeto
+powershell -ExecutionPolicy Bypass -File desktop\scripts\dev.ps1 -Browser   # só os serviços: http://127.0.0.1:8080/home
 ```
 
-```powershell
-# Janela desktop usando o código do projeto (dados em .\data, fora do Git)
-powershell -ExecutionPolicy Bypass -File desktop\scripts\dev.ps1
-# Só os serviços, no navegador: http://127.0.0.1:8080/home
-powershell -ExecutionPolicy Bypass -File desktop\scripts\dev.ps1 -Browser
-```
+Telas com **dados de exemplo** (sem banco): `http://127.0.0.1:8080/home?demo=1`
+(também `demo=offline`, `ti`, `config`, `semrota`, `madrugada`, `falha`). `demo.js` não vai para o pacote.
+Capturas: `desktop\scripts\capturas.ps1` (gera `docs\capturas\1024x680` e `1366x768`).
 
 ### Testes
-Nenhum teste usa o banco real do usuário nem o MySQL de produção.
 
 ```powershell
-php tests\LocalDbTest.php     # migração do banco legado, fila, integridade, persistência, backup
-php tests\PrinterTest.php     # layout ESC/POS idêntico ao original, validações, prévia
-php tests\SecurityTest.php    # token de sessão, Host/Origin, arquivos internos, proteção da senha do MySQL
-# Ponta a ponta (com dev.ps1 -Browser rodando sobre um LP_DATA_DIR de teste):
-$env:LP_TEST_URL="http://127.0.0.1:8080"; php tests\ApiTest.php
-# Sincronização: requer um MySQL/MariaDB DE TESTE (o nome do banco precisa conter "test")
-$env:LP_TEST_MYSQL_DB="laundry_sync_test"; $env:LP_TEST_MYSQL_USER="..."; $env:LP_TEST_MYSQL_PASS="..."; php tests\SyncTest.php
+php tests\SecurityTest.php          # token, Host/Origin, estáticos, senha (sem rede)
+
+# Envio e recebimento: SOMENTE contra um MySQL de teste ("test" no nome do banco),
+# criado com sql/expedicao.sql do LaundryControl + tabelas cliente(id, nome, contrato_id) e operador(id, nome).
+$env:LE_TEST_MYSQL = '127.0.0.1:3407/laundry_test'
+$env:LE_TEST_MYSQL_USER = 'le_test'; $env:LE_TEST_MYSQL_PASS = '...'   # usuário com as permissões acima
+$env:LE_TEST_MYSQL_ADMIN = 'root';   $env:LE_TEST_MYSQL_ADMIN_PASS = '' # só para preparar os dados de teste
+php tests\ExpedicaoTest.php
+
+node tests\ui\fluxo.mjs http://127.0.0.1:8080   # tela num navegador headless (servidor rodando e configurado)
 ```
 
-### Gerar executável e instalador
+`ExpedicaoTest` recusa qualquer banco sem "test" no nome e **apaga os dados** das tabelas `exp_*`,
+`planta`, `operador` e `cliente` desse banco de teste.
+
+Instalação ao lado do LaundryProduction: `desktop\scripts\teste-instalacao.ps1` (PowerShell como
+administrador) instala e desinstala em silêncio e compara um retrato do LaundryProduction antes e depois.
+
+### Build
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File desktop\scripts\build.ps1
+powershell -ExecutionPolicy Bypass -File desktop\scripts\build.ps1 [-SkipRuntimes]
 ```
 
-O script baixa os runtimes oficiais (PHP de windows.php.net e Python embeddable de python.org,
-com verificação SHA-256), copia somente os arquivos da aplicação para `desktop\build\app` (sem
-testes, dados ou credenciais), valida a sintaxe PHP, executa `tauri build` e monta a versão portátil.
+Saída em `desktop\dist\`: `LaundryExpedicao-Setup.exe`, `.sha256` e a versão portátil
+(`LaundryExpedicao-<versão>-portable.zip`, dados em `.\data`).
+`fetch-runtimes.ps1` baixa o PHP oficial (SHA-256 conferido) e extrai do Python embeddable oficial
+**só** `vcruntime140.dll` e `vcruntime140_1.dll` (assinatura da Microsoft conferida), que ficam na pasta do PHP.
+Assinatura Authenticode: defina `LE_SIGN_THUMBPRINT` (ver `SECURITY.md`).
 
-| Saída em `desktop\dist\` | Uso |
-|---|---|
-| `LaundryProduction-Setup.exe` | Instalador NSIS x64, por máquina, `C:\Program Files\LaundryProduction` |
-| `LaundryProduction-Setup.exe.sha256` | Hash SHA-256 do instalador |
-| `LaundryProduction-<versão>-portable.zip` | Versão portátil (dados em `.\data`) |
-
-**Assinatura Authenticode (opcional):** com um certificado de assinatura de código instalado no
-repositório do Windows e o `signtool` (Windows SDK) disponível, defina antes do build:
-```powershell
-$env:LP_SIGN_THUMBPRINT = "<impressão digital SHA-1 do certificado>"
-$env:LP_SIGN_TIMESTAMP_URL = "http://timestamp.digicert.com"   # opcional
-```
-
-**Visual do instalador:** cores definidas em `desktop/src-tauri/windows/hooks.nsh` e imagens
-(`sidebar.bmp`, `header.bmp`) geradas a partir do ícone e das cores do aplicativo com
-`python desktop\scripts\installer-art.py` (requer Pillow).
-
-**Publicar uma versão:** crie um Release no GitHub com a tag `v<versão>` e anexe
-`LaundryProduction-Setup.exe` e `LaundryProduction-Setup.exe.sha256` — o link de download acima
-aponta sempre para o Release mais recente.
-
-**Versão:** `desktop/src-tauri/tauri.conf.json` (`version`), `desktop/src-tauri/Cargo.toml` e
-`desktop/package.json` — mantenha as três iguais.
-
-### Estrutura
-
-```
-Config/          AppConfig.php (caminhos, config, fuso), database.php (SQLite), Secret.php (DPAPI)
-Controllers/     API JSON (CRUD, dashboard, sincronização, impressão)
-Models/          acesso a dados (SQL portável SQLite/MySQL)
-Views/           telas; desktop/ (indicador), configuracoes/, vendor/ (fontes e Chart.js locais)
-Services/
-  Database/      Sql.php (dialeto), Migrator.php, Backup.php, cli.php
-  Sync/          SyncTables.php, SyncEngine.php, CentralDb.php, SyncState.php, worker.php
-  Printer/       PrinterSettings.php, ReceiptBuilder.php, BridgeClient.php
-database/        migrations/ + esquemas SQL originais e banco legado vazio (fixture de teste)
-print-bridge/    server.py (serviço de impressão) + legacy/ (scripts da versão web)
-print/           print.py (script legado da versão web, não usado pelo desktop)
-desktop/         src-tauri/ (Rust + hooks do instalador), php/php.ini, splash/, scripts/
-tests/           LocalDbTest, PrinterTest, SecurityTest, ApiTest, SyncTest
-router.php       front controller (rotas, controle de acesso, estáticos)
-```
+Mais detalhes: [ARCHITECTURE.md](ARCHITECTURE.md) · [SECURITY.md](SECURITY.md) · [DEPENDENCIES.md](DEPENDENCIES.md) · [docs/PLANO.md](docs/PLANO.md)

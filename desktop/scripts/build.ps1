@@ -37,7 +37,7 @@ Copy-Item (Join-Path $desktop 'php\php.ini') (Join-Path $desktop 'resources\php\
 Write-Host 'Preparando arquivos da aplicação…'
 if (Test-Path $build) { Remove-Item $build -Recurse -Force }
 New-Item -ItemType Directory -Force $build | Out-Null
-foreach ($d in 'Config', 'Controllers', 'Models', 'Views', 'Services') {
+foreach ($d in 'Config', 'Controllers', 'Views', 'Services') {
     Copy-Item (Join-Path $project $d) (Join-Path $build $d) -Recurse
 }
 New-Item -ItemType Directory -Force (Join-Path $build 'database') | Out-Null

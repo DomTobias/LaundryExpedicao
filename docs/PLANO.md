@@ -36,7 +36,9 @@ Nenhum ponto do prompt contradiz o código. Encontrei estas diferenças e lacuna
 7. **Conflito no indicador.** O prompt lista "Chame o TI" só para erro, serviço parado e falta de configuração. Conflito aparece nas configurações e não muda o indicador, porque nesse caso o dado do central já está certo.
 8. **Variáveis e cookie internos.** O prefixo `LP_`/`lp_` passa a ser `LE_`/`le_` (variáveis de ambiente, cabeçalho do token, cookie). A exceção é `lp_sync_applied_ops`: a tabela é do central e o prompt pede para reaproveitá-la.
 9. **Runtime VC++.** Sem Python no pacote, `fetch-runtimes.ps1` continua baixando o Python embeddable oficial (SHA-256 fixado), mas só para extrair `vcruntime140.dll` e `vcruntime140_1.dll`. As duas DLLs têm a assinatura da Microsoft conferida e são copiadas para a pasta do PHP. Nada de Python vai para o pacote.
-10. **Teste com MySQL.** Existe um serviço MySQL80 nesta máquina, mas não tenho credenciais de teste. Na etapa 4 vou pedir um usuário com acesso a um banco com "test" no nome. Sem ele, a sincronização não será declarada testada.
+10. **Teste com MySQL.** Existe um serviço MySQL80 nesta máquina, mas sem credenciais de teste. Na etapa 4 o teste usou **outra instância** MySQL 8.0, descartável, criada só para isso (pasta de dados temporária, porta 3407, só 127.0.0.1), com o banco `laundry_test` montado por `sql/expedicao.sql` e um usuário com exatamente as permissões do README. O serviço MySQL80 e os dados dele não foram tocados.
+11. **`cliente` e `operador`** não estão em `sql/` do LaundryControl (são tabelas antigas). No banco de teste foram criadas só com as colunas usadas pela expedição.
+12. **Bug encontrado nos testes e corrigido:** o PDO envia os parâmetros como texto, e no SQLite `número <= '60'` é sempre verdadeiro. O Desfazer valeria para sempre. A comparação passou a usar `CAST(? AS INTEGER)`.
 
 ## 4. Etapas
 
@@ -45,3 +47,13 @@ Nenhum ponto do prompt contradiz o código. Encontrei estas diferenças e lacuna
 3. Telas com dados de exemplo (`?demo=` no navegador de desenvolvimento): rota completa, cliente já lançado, nome longo, rota com 20 clientes, sem conexão. Capturas em 1024×680 e 1366×768. **Parada para aprovação.**
 4. Banco local, envio e recebimento.
 5. Testes, instalador e documentação.
+
+## 5. Situação (2026-12-28)
+
+Etapas 1 a 5 concluídas, com commits locais e sem push. O resultado de cada teste está no relatório final da conversa. Resumo:
+
+- `tests/SecurityTest.php`: passou.
+- `tests/ExpedicaoTest.php`, contra o MySQL de teste: passou, cobrindo os casos obrigatórios do prompt.
+- `tests/ui/fluxo.mjs`, a tela num navegador headless: passou.
+- O fluxo também foi exercitado ao vivo, com servidor e worker reais, queda e volta do MySQL de teste, e o executável de release com o PHP do pacote (DPAPI).
+- **Não testado:** instalar e desinstalar ao lado do LaundryProduction. Exige administrador (UAC), e o roteiro está pronto em `desktop/scripts/teste-instalacao.ps1`.

@@ -1,22 +1,18 @@
-# Dependências — LaundryProduction Desktop
+# Dependências — LaundryExpedição
 
-Revisão: 2026-11-14 (versão 1.1.0). Todas as dependências distribuídas vêm de fontes oficiais,
-são redistribuíveis e funcionam offline. Nada é baixado na máquina do usuário, exceto o WebView2
-Runtime quando ele não existir (instalador oficial da Microsoft).
+Revisão: 2026-12-28 (versão 1.0.0). Nenhuma dependência nova em relação ao LaundryProduction
+Desktop; várias foram retiradas. Tudo o que é distribuído vem de fonte oficial, é redistribuível e
+funciona offline. Na máquina do usuário só o WebView2 Runtime pode ser baixado, e só se faltar.
 
 ## Distribuídas com o aplicativo
 
 | Componente | Versão | Origem | Licença | Uso |
 |---|---|---|---|---|
-| PHP NTS x64 (VS17) | 8.5.12 | windows.php.net (SHA-256 de `releases.json`) | PHP License 3.01 | Servidor da interface, sincronização, migrações |
-| ↳ extensões | pdo_sqlite (SQLite 3.53.4), pdo_mysql (mysqlnd 8.5.12), mbstring, openssl (OpenSSL 3.5.9), ffi, opcache | pacote oficial do PHP | PHP / OpenSSL Apache 2.0 / SQLite domínio público | Somente as extensões usadas são copiadas |
-| Python embeddable x64 | 3.13.17 | python.org (SHA-256 fixado + assinatura Authenticode da PSF verificada) | PSF License | Ponte de impressão — **somente biblioteca padrão** (`ctypes`, `http.server`) |
-| Microsoft Visual C++ runtime (`vcruntime140.dll`, `vcruntime140_1.dll`) | do Python 3.13.17 | Microsoft (via pacote Python) | Redistribuível Microsoft | Necessário ao PHP (VS17) |
-| WebView2 Runtime (bootstrapper) | Evergreen | Microsoft | Termos de distribuição do WebView2 | Janela do aplicativo; instalado só se ausente |
-| Chart.js | 4.4.1 | Projeto Chart.js | MIT | Gráficos do dashboard (`Views/vendor/js/`) |
-| chartjs-plugin-datalabels | 2.2.0 | Projeto chartjs | MIT | Rótulos dos gráficos |
-| DM Sans, JetBrains Mono, Syne | — | Google Fonts | SIL Open Font License 1.1 | Fontes locais (`Views/vendor/fonts/`) |
-| Material Icons / Material Symbols | — | Google | Apache 2.0 | Ícones locais |
+| PHP NTS x64 (VS17) | 8.5.12 | windows.php.net (SHA-256 de `releases.json`) | PHP License 3.01 | Servidor da interface, envio/recebimento, migrações |
+| ↳ extensões | pdo_sqlite, pdo_mysql (mysqlnd), mbstring, openssl, ffi (OPcache já vem embutido no PHP 8.5) | pacote oficial do PHP | PHP / OpenSSL Apache 2.0 / SQLite domínio público | Só as extensões usadas |
+| `vcruntime140.dll`, `vcruntime140_1.dll` | do Python embeddable 3.13.17 | Microsoft (extraídas do pacote oficial do Python; SHA-256 do pacote e assinatura Microsoft conferidos) | Redistribuível Microsoft | Necessárias ao PHP (VS17); ficam na pasta do PHP |
+| WebView2 Runtime (bootstrapper) | Evergreen | Microsoft | Termos de distribuição do WebView2 | Janela; instalado só se ausente |
+| DM Sans, JetBrains Mono | — | Google Fonts | SIL Open Font License 1.1 | Fontes locais (`Views/vendor/fonts/`) |
 
 ### Crates Rust (compiladas no executável)
 
@@ -29,8 +25,7 @@ Runtime quando ele não existir (instalador oficial da Microsoft).
 | getrandom | 0.2.17 | MIT / Apache-2.0 |
 | windows-sys | 0.59.0 | MIT / Apache-2.0 |
 
-Lista completa e fixada em `desktop/src-tauri/Cargo.lock` (453 crates, incluindo dependências de
-outras plataformas que não são compiladas no Windows).
+Lista completa e fixada em `desktop/src-tauri/Cargo.lock`.
 
 ## Somente para desenvolvimento e build
 
@@ -38,36 +33,26 @@ outras plataformas que não são compiladas no Windows).
 |---|---|---|
 | Rust (MSVC) | 1.99.1 | CRT estático (`.cargo/config.toml`) |
 | Visual Studio Build Tools 2022 (C++) | — | Linker MSVC |
-| Node.js / npm | 22.20 / 10.9 | Só para executar o Tauri CLI |
+| Node.js / npm | 22.20 | Tauri CLI; `tests/ui/fluxo.mjs` usa só o WebSocket nativo do Node 22 |
 | @tauri-apps/cli | 2.12.4 | `desktop/package-lock.json` |
-| tauri-build | 2.7.4 | Build script Rust |
 | NSIS | baixado pelo Tauri CLI | Gera o instalador |
+| Python 3 + Pillow | 3.13 / 11.3 | Só para regerar o ícone e as imagens do instalador (`app-icon.py`, `installer-art.py`) |
 | PHP 8.5 local | opcional | Rodar os testes |
+| Edge ou Chrome | — | Capturas de tela e teste da tela em modo headless |
+| MySQL 8 | — | Banco de teste para `ExpedicaoTest` (nunca o de produção) |
 
-## Auditoria (2026-11-14)
-
-| Verificação | Resultado |
-|---|---|
-| `npm audit` | 0 vulnerabilidades |
-| `cargo audit` (RustSec, 1509 avisos) | **0 vulnerabilidades**. 5 avisos informativos, todos em crates que **não são compiladas no Windows**: `glib 0.18.5` (unsound, RUSTSEC-2024-0429), `zbus_names`, `zvariant`, `zvariant_derive` (sem manutenção, RUSTSEC-2026-0370/0371/0372) — dependências Linux do Tauri; `proc-macro-error` (sem manutenção, RUSTSEC-2024-0370) — só em tempo de compilação. Sem correção disponível no Tauri 2.12. |
-| PHP | 8.5.12 é a versão mais recente do ramo 8.5 publicada em `releases.json` na data do build. |
-| Python | Atualizado de 3.13.14 para **3.13.17**, a última 3.13 com pacote embeddable. O ramo 3.13 entrou em fase só de correções de segurança, sem binários para Windows (3.13.18+). **Próxima atualização deve migrar para 3.14.x** (a ponte usa só biblioteca padrão; rodar `PrinterTest` e `ApiTest` após a troca). |
-| Chart.js 4.4.1 / datalabels 2.2.0 | Sem CVEs conhecidos; executados apenas localmente com dados do próprio aplicativo. |
-
-## Removidas em relação à versão web
+## Retiradas em relação ao LaundryProduction
 
 | Dependência | Motivo |
 |---|---|
-| `flask`, `python-escpos`, `pywin32` (instaladas por `pip` em tempo de execução) | Ponte reescrita com biblioteca padrão + `ctypes`; nada é instalado na máquina do usuário |
-| Google Fonts, Material Icons e cdnjs via CDN | Copiados para `Views/vendor/` (funciona offline, sem requisições externas) |
-| MySQL obrigatório para operar | Substituído por SQLite local + sincronização |
-
-Os arquivos de `print-bridge/legacy/` e `print/print.py` são da versão web e **não** são empacotados.
+| Python embeddable (pacote inteiro) | A ponte de impressão saiu; ficaram só as duas DLLs do VC++ que o PHP usa |
+| Chart.js, chartjs-plugin-datalabels | O dashboard saiu |
+| Syne, Material Icons / Material Symbols | Não usados pela tela da expedição |
 
 ## Como atualizar
 
-- **PHP:** `desktop\scripts\fetch-runtimes.ps1` pega sempre a versão mais recente do ramo
-  (`-PhpBranch 8.5`) com o SHA-256 oficial. Rodar o build e os testes.
-- **Python:** adicionar a versão e o SHA-256 oficial em `$KnownPythonHashes` e passar
-  `-PythonVersion`; o script também confere a assinatura da PSF.
+- **PHP:** `desktop\scripts\fetch-runtimes.ps1` pega a versão mais recente do ramo (`-PhpBranch 8.5`)
+  com o SHA-256 oficial. Rode o build e os testes.
+- **VC++:** `fetch-runtimes.ps1 -PythonVersion <versão>` com o SHA-256 oficial em `$KnownPythonHashes`;
+  o script confere a assinatura da Microsoft nas DLLs e não deixa o resto do Python no pacote.
 - **Crates/npm:** `cargo update` / `npm update` em `desktop/`, depois `cargo audit` e `npm audit`.

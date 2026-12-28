@@ -62,7 +62,9 @@ if (!$ready) done();
 
 echo "Token de sessão da interface\n";
 check('sem token: tela recusada (403)', req($port, 'GET', '/home')['code'] === 403);
-check('sem token: API recusada (403)', req($port, 'GET', '/api/cliente')['code'] === 403);
+check('sem token: API recusada (403)', req($port, 'GET', '/api/expedicao/estado')['code'] === 403);
+check('sem token: lançar recusado (403)', req($port, 'POST', '/api/expedicao/lancar', [], '{"programacao_id":1,"data_agenda":"2026-01-01","peso_kg":"1"}')['code'] === 403);
+check('sem token: configurações recusadas (403)', req($port, 'GET', '/configuracoes')['code'] === 403);
 check('sem token: estáticos recusados (403)', req($port, 'GET', '/Views/img/ic_back.svg')['code'] === 403);
 check('token errado recusado', req($port, 'GET', '/api/app/health', ['X-LE-Token' => str_repeat('0', 48)])['code'] === 403);
 check('cookie errado recusado', req($port, 'GET', '/home', ['Cookie' => 'le_session=abc'])['code'] === 403);
@@ -75,22 +77,32 @@ check('cookie HttpOnly e SameSite=Strict', (bool) preg_match('#^Set-Cookie: le_s
 check('?le_token= errado não cria sessão', req($port, 'GET', '/home?le_token=errado')['code'] === 403);
 $cookie = ['Cookie' => "le_session=$token"];
 check('cookie de sessão: tela /home', req($port, 'GET', '/home', $cookie)['code'] === 200);
-check('cookie de sessão: API', req($port, 'GET', '/api/cliente', $cookie)['code'] === 200);
+check('cookie de sessão: API', req($port, 'GET', '/api/expedicao/estado', $cookie)['code'] === 200);
+check('cookie de sessão: configurações', req($port, 'GET', '/configuracoes', $cookie)['code'] === 200);
 check('cookie de sessão: estáticos', req($port, 'GET', '/Views/img/ic_back.svg', $cookie)['code'] === 200);
 
 echo "Origem e host\n";
 check('Host externo recusado (DNS rebinding)', req($port, 'GET', '/home', $cookie + ['Host' => 'evil.example'])['code'] === 403);
-check('escrita com Origin externo recusada', req($port, 'POST', '/api/cliente', $cookie + ['Origin' => 'http://evil.example'], '{"nome":"x"}')['code'] === 403);
-check('escrita com Origin próprio aceita', req($port, 'POST', '/api/cliente', $cookie + ['Origin' => "http://127.0.0.1:$port"], '{"nome":"Teste segurança"}')['code'] === 201);
+$cfgPc = '{"planta_id":null,"operador_id":null,"computador_nome":"Teste segurança","peso_max_pergunta":2000}';
+check('escrita com Origin externo recusada', req($port, 'POST', '/api/expedicao/config', $cookie + ['Origin' => 'http://evil.example'], $cfgPc)['code'] === 403);
+check('desfazer com Origin externo recusado', req($port, 'POST', '/api/expedicao/desfazer', $cookie + ['Origin' => 'http://evil.example'], '{"uuid":"00000000-0000-4000-8000-000000000000"}')['code'] === 403);
+check('escrita com Origin próprio aceita', req($port, 'POST', '/api/expedicao/config', $cookie + ['Origin' => "http://127.0.0.1:$port"], $cfgPc)['code'] === 200);
 
 echo "Arquivos internos não são servidos\n";
-foreach (['/Config/config.json', '/Config/database.php', '/router.php', '/database/laundry_db_sqlite3.db',
-          '/Views/../Config/AppConfig.php', '/Views/%2e%2e/Config/AppConfig.php', '/tests/bootstrap.php'] as $p) {
+foreach (['/Config/config.json', '/Config/database.php', '/router.php', '/data/expedicao.db', '/data/config.json',
+          '/Views/../Config/AppConfig.php', '/Views/%2e%2e/Config/AppConfig.php', '/tests/bootstrap.php',
+          '/Views/expedicao/index.php', '/Views/configuracoes/index.php', '/Services/Sync/worker.php'] as $p) {
     $c = req($port, 'GET', $p, $cookie)['code'];
     check("$p não é servido ($c)", $c === 404 || $c === 403);
 }
-$r = req($port, 'POST', '/api/print/inexistente', $cookie);
-check('404 de impressão sem detalhes internos', $r['code'] === 404 && !str_contains($r['body'], '_debug'));
+$r = req($port, 'POST', '/api/expedicao/inexistente', $cookie);
+check('404 da API sem detalhes internos', $r['code'] === 404 && !str_contains($r['body'], '_debug') && !str_contains($r['body'], 'Stack'));
+$r = req($port, 'POST', '/api/expedicao/lancar', $cookie, '{"programacao_id":"1 OR 1=1","data_agenda":"x","peso_kg":"1"}');
+check('lançar com dados estranhos → 422', $r['code'] === 422, $r['body']);
+foreach (['/api/print/x', '/api/cliente', '/dashboard', '/pesagem'] as $p) {
+    $c = req($port, 'GET', $p, $cookie)['code'];
+    check("rota antiga $p não existe ($c)", $c === 404);
+}
 
 echo "Senha do MySQL\n";
 $cfg = json_decode(req($port, 'GET', '/api/sync/config', $cookie)['body'], true);

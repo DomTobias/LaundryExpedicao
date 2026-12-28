@@ -1,156 +1,122 @@
-# Arquitetura — LaundryProduction Desktop
+# Arquitetura — LaundryExpedição
 
-O aplicativo é um **invólucro nativo (Tauri 2 / Rust)** que inicia três serviços locais e mostra a
-interface web original numa janela WebView2. Não há servidor na rede: tudo roda no próprio computador,
-em `127.0.0.1`, com portas aleatórias.
+Mesma base do LaundryProduction Desktop (Tauri 2 + PHP local + SQLite + serviço de envio),
+reduzida a uma única tela. Sem framework na interface e sem dependência nova.
 
-## Componentes
-
-```mermaid
-flowchart LR
-    subgraph EXE["LaundryProduction.exe (Tauri 2 / Rust)"]
-        L[Launcher<br/>instância única, Job Object,<br/>supervisão e logs]
-        W[Janela WebView2]
-    end
-    subgraph PF["C:\Program Files\LaundryProduction"]
-        PHP[php.exe -S 127.0.0.1:porta<br/>router.php → Controllers → Models]
-        WK[php.exe worker.php<br/>serviço de sincronização]
-        PY[pythonw.exe server.py<br/>ponte de impressão]
-    end
-    subgraph DATA["%LOCALAPPDATA%\LaundryProduction"]
-        DB[(laundry.db<br/>SQLite WAL)]
-        CFG[config.json / printer.json]
-        LOG[logs\ · backups\]
-    end
-    MY[(MySQL central<br/>porta 3306)]
-    SP[[Spooler do Windows<br/>impressora ESC/POS]]
-
-    L -- inicia e supervisiona --> PHP & WK & PY
-    W -- HTTP + cookie de sessão --> PHP
-    PHP --> DB
-    PHP -- HTTP + X-LP-Token --> PY
-    WK --> DB
-    WK -- TCP 3306 --> MY
-    PY -- winspool.drv --> SP
-    PHP & WK --> CFG
-    L & PHP & WK & PY --> LOG
+```
+LaundryExpedicao.exe (Tauri 2, Rust)  ── janela WebView2 em tela cheia
+ │  Job Object: filhos morrem junto; reinício automático (máx. 5/min); instância única
+ ├─ php.exe cli.php migrate          migração do SQLite (termina em seguida)
+ ├─ php.exe -S 127.0.0.1:<porta>     router.php → telas e API local (só SQLite)
+ └─ php.exe worker.php               envio e recebimento com o MySQL central
+                                          │
+                       MySQL do LaundryControl (planta, operador, cliente, exp_*)
 ```
 
-| Camada | Onde | Responsabilidade |
+A interface **nunca espera a rede**: lê e grava só no SQLite. Quem fala com o MySQL é o worker.
+
+## Pastas
+
+| Pasta | Conteúdo |
+|---|---|
+| `router.php` | Segurança (Host, token, Origin, estáticos) e roteamento |
+| `Config/` | `AppConfig` (dados, config.json, fuso), `Secret` (DPAPI), `database.php` (SQLite) |
+| `Controllers/` | `ExpedicaoController` (tela e configurações), `SyncController` (estado, MySQL, backups) |
+| `Services/Expedicao/` | `Lancamentos` (regras locais), `Regras` (validações = `validarDados`), `AgendaCentral` (porte do `garantirAgenda`), `FarolStatus` (cópia fiel) |
+| `Services/Sync/` | `worker.php`, `ExpedicaoSync` (push/pull), `CentralDb` (conexão), `SyncState` |
+| `Services/Database/` | `Migrator`, `Backup`, `cli.php` |
+| `database/migrations/` | `0001_expedicao.php` |
+| `Views/expedicao/` | A tela do operador (`index.php`, `expedicao.js`, `expedicao.css`; `demo.js` só no desenvolvimento) |
+| `Views/configuracoes/` | Tela do TI |
+| `desktop/` | Launcher Tauri, scripts de build, instalador NSIS, PHP empacotado |
+| `tests/` | `SecurityTest`, `ExpedicaoTest` (MySQL de teste), `ui/fluxo.mjs` (navegador headless) |
+
+## Tela do operador
+
+Uma página (`/home`) com quatro passos trocados por JavaScript: peso → rota → cliente → salvo.
+O estado vem de `GET /api/expedicao/estado` (a cada 5 s) e o indicador de conexão de
+`GET /api/sync/status`. Tocar no cliente chama `POST /api/expedicao/lancar`; **"Salvo!" só aparece
+depois da resposta de sucesso do SQLite**. Falha → "Não salvou. Toque de novo." com peso, rota e
+cliente mantidos. Toque duplo: o cliente fica bloqueado enquanto grava, e o índice único local
+recusa o segundo de qualquer forma.
+
+Peso: exibido com vírgula, enviado ao PHP como texto e convertido por `Regras::peso`
+("1.234,5" = 1234.5), no máximo 2 casas, maior que zero e até 50.000 kg. Datas e horas vêm
+sempre do PHP local (`date()`, fuso do Windows) — nunca de `toISOString()` (UTC).
+
+## Banco local (SQLite, `0001_expedicao.php`)
+
+| Tabela | Origem | Conteúdo |
 |---|---|---|
-| Launcher | `desktop/src-tauri/src/main.rs` | Pasta de dados, migração do banco, inicia/supervisiona serviços, janelas, encerramento |
-| Interface | `Views/` | Telas originais; fontes, ícones e Chart.js locais em `Views/vendor/`; indicador de conexão em `Views/desktop/` |
-| Roteador | `router.php` | Controle de acesso (token, Host, Origin), estáticos só de `/Views`, rotas de API e telas |
-| Controllers / Models | `Controllers/`, `Models/` | API JSON; SQL portável (helpers em `Services/Database/Sql.php`) |
-| Banco local | `Config/database.php`, `Services/Database/` | SQLite (PDO, WAL, chaves estrangeiras), migrações versionadas, backups |
-| Sincronização | `Services/Sync/` | Fila persistente, UUID, idempotência, conflitos, varredura de alterações legadas |
-| Impressão | `Services/Printer/`, `print-bridge/server.py` | Comprovante montado em PHP; o serviço Python só conversa com o spooler |
-| Instalador | `desktop/src-tauri/tauri.conf.json`, `desktop/src-tauri/windows/hooks.nsh` | NSIS x64 por máquina, migração da instalação 1.0.x por usuário |
+| `planta`, `operador` | cópia do central | listas das configurações |
+| `rota_programada` | cópia de `exp_rota_programacao` ativa | todos os dias da semana (funciona offline por dias); nome do cliente = `COALESCE(cliente.nome, cliente_nome)` |
+| `situacao_dia` | cópia do central | expedições válidas (não canceladas) de hoje e de ontem, de qualquer origem |
+| `expedicao` | este computador | lançamentos: uuid, programação, `data_agenda`, `data_hora` (toque), peso, operador, nomes da rota/cliente no momento, `status_envio` aguardando/enviado/conflito/erro |
+| `sync_queue` | este computador | fila de envio (`pending`/`sending`/`done`/`error`/`conflict`) |
+| `sync_state`, `sync_conflict` | este computador | estado do worker; conflitos para o TI |
 
-## Inicialização e encerramento
+**Cliente pronto** = está em `situacao_dia` **ou** tem lançamento local `aguardando`/`erro`.
+O índice único parcial `uq_expedicao_pronto (data_agenda, programacao_id) WHERE status_envio IN
+('aguardando','erro')` garante um lançamento por cliente/rota/dia. `enviado` fica de fora de
+propósito: se o admin cancelar no LaundryControl, o cliente some de `situacao_dia` e volta a pendente.
 
-```mermaid
-sequenceDiagram
-    autonumber
-    participant U as Usuário
-    participant L as Launcher (Rust)
-    participant M as php.exe cli.php migrate
-    participant P as php.exe -S (web)
-    participant S as worker / ponte de impressão
-    participant W as WebView2
+Lançar = `expedicao` + `sync_queue` na **mesma transação**, com `next_attempt_at = agora + 60 s`.
+Desfazer = apaga os dois numa transação, só se o item ainda está `pending` (o envio não começou) e
+dentro de 60 s. "Tentar sincronizar novamente" (`ExpedicaoSync::reativar`) nunca adianta um item
+para antes de `created_at + 60 s`.
 
-    U->>L: abre LaundryProduction.exe
-    L->>L: instância única (foca a janela existente)
-    L->>W: janela com splash (tauri://)
-    L->>L: cria %LOCALAPPDATA%\LaundryProduction, gera tokens aleatórios
-    L->>M: migração (backup pre-migration antes de alterar o esquema)
-    M-->>L: código 0 (ou erro → mensagem na splash + logs)
-    L->>P: inicia em porta livre de 127.0.0.1 (LP_UI_TOKEN)
-    loop até 20 s (3 portas)
-        L->>P: GET /api/app/health (X-LP-Token)
-    end
-    L->>S: inicia worker de sincronização e ponte de impressão
-    L->>W: navega para /home?lp_token=…
-    W->>P: troca o token por cookie HttpOnly e é redirecionada para /home
-    loop a cada 2 s
-        L->>L: reinicia serviço que caiu (máx. 5 por minuto)
-    end
-    U->>W: fecha a janela ou botão Sair
-    L->>P: encerra todos os filhos (Job Object garante, mesmo em falha)
-```
+**Virada da meia-noite:** entre 00:00 e 05:59 (`Regras::MADRUGADA_ATE`) a tela mostra primeiro as
+rotas de ontem com saída a partir das 18:00 (`Regras::ONTEM_SAIDA_DESDE`) que ainda têm pendente,
+com a etiqueta *Saída de ontem*; o lançamento grava `data_agenda` = dia da rota.
 
-Pontos importantes:
-- Os processos filhos são criados com `CREATE_NO_WINDOW` (sem console) e associados a um
-  **Job Object** com `KILL_ON_JOB_CLOSE`: se o aplicativo terminar por qualquer motivo, o Windows
-  encerra os filhos — nada fica órfão.
-- A WebView só navega para a própria aplicação (`127.0.0.1:<porta>`); links externos são bloqueados.
-- Só `/dashboard` pode abrir em janela própria (comando `open_window`, com lista de permissões).
+## Envio e recebimento (`ExpedicaoSync`)
 
-## Banco local
+O genérico `SyncEngine` da base foi removido: as tabelas `exp_*` têm regras próprias.
 
-- SQLite em modo WAL, `foreign_keys=ON`, `busy_timeout=10 s`.
-- Migrações em `database/migrations/` controladas por `PRAGMA user_version` + `schema_migrations`;
-  backup automático antes de migrar. O banco legado da versão web é convertido preservando IDs.
-- Datas gravadas no horário local do Windows (o launcher passa o fuso do sistema em `LP_TZ`).
+**Receber** (a cada 30 s e logo ao conectar): `planta`, `operador`, programação ativa (com o nome
+do cadastro de cliente) e situação de hoje e ontem; troca as cópias numa única transação local.
+Se a programação vier vazia e já houver cópia, a cópia é mantida e o fato vai para o log. Também
+guarda `SELECT NOW()` do servidor para mostrar a diferença de relógio.
 
-## Sincronização
+**Enviar** (um por vez, itens vencidos):
 
-```mermaid
-flowchart TB
-    A[Tela grava no SQLite] -->|mesma transação| T[Trigger insere em sync_queue<br/>op_uuid, UUID do registro, payload]
-    T --> Q{Worker: fila a cada 1 s}
-    Q -->|MySQL acessível| P[Envia operação]
-    P --> C{Já aplicada?<br/>lp_sync_applied_ops}
-    C -->|sim| D[Marca done]
-    C -->|não| X{Registro mudou no central<br/>depois da última versão conhecida?}
-    X -->|não| AP[Aplica + registra op_uuid<br/>COMMIT no MySQL] --> D
-    X -->|sim| CF[Central prevalece<br/>versão local salva em sync_conflict] --> D
-    Q -->|sem conexão| R[Fica pendente<br/>reconexão 5 s → 60 s]
-    P -->|erro de dados| E[Nova tentativa com espera exponencial<br/>após 10: status erro]
-    PU[Pull incremental a cada 30 s<br/>varredura de alterações legadas a cada 2 min] --> L2[Aplica no SQLite<br/>sem reenfileirar]
-```
+1. Marca o item como `sending` (condicional: a partir daí o Desfazer não apaga mais).
+2. Valida de novo (`Regras::validar` = `validarDados`) e confere que o operador existe no central.
+3. `AgendaCentral::garantirAgenda(data, planta)` — gera a agenda do **dia inteiro**, igual ao
+   LaundryControl: mesmo lock `GET_LOCK('laundry_exp_agenda', 5)`, mesmo cálculo de `saida_em` e
+   `limite_em` (`FarolStatus` copiado sem alteração), dia passado já gerado fica congelado, nada
+   antes de `planta.agenda_inicio` nem para planta inativa.
+4. Transação no MySQL:
+   - `op_uuid` já em `lp_sync_applied_ops` → já foi enviado: só confirma localmente;
+   - acha `exp_agenda (data, programacao_id)`; se o dia tem agenda mas falta este item, inclui
+     **só ele** (com a linha da programação, mesmo inativa); se o dia não tem agenda nenhuma →
+     erro para o TI (nunca cria só a linha do cliente);
+   - `INSERT exp_expedicao` (`data_hora` = hora do toque, `registrado_por_id` NULL,
+     `registrado_por` = `Desktop: <computador>`; `agenda_ativa` é gerada pelo MySQL);
+   - `INSERT exp_auditoria` (`expedicao`, `registrar`, `depois_json` com as chaves de
+     `ExpedicaoModel::registrar`: data_hora, id_operador, peso_kg, observacao, agenda_id, cliente);
+   - `INSERT lp_sync_applied_ops` e `COMMIT`.
+5. Transação local: `enviado` + `remote_id` + `situacao_dia`.
 
-- **Identidade:** cada registro tem um UUID. O central guarda o vínculo UUID ↔ ID em `lp_sync_map`;
-  chaves estrangeiras trafegam como UUID. IDs locais e centrais podem diferir.
-- **Idempotência:** `op_uuid` registrado em `lp_sync_applied_ops` na mesma transação da escrita —
-  reenvios nunca duplicam.
-- **Dois sentidos** para todas as tabelas (cadastros e movimentações).
-- **Banco central compartilhado:** nenhuma tabela existente é alterada; são criadas apenas
-  `lp_sync_map`, `lp_sync_tombstone`, `lp_sync_applied_ops` (e as tabelas de negócio só se não
-  existirem). Colunas exclusivas do central (ex.: `cliente.contrato_id`) nunca são sobrescritas.
-- **Alterações de outros sistemas** no MySQL são detectadas por hash a cada 2 minutos
-  (movimentações: últimos 45 dias, `scan_window_days`).
-- Conexão com timeouts curtos: 3 s para conectar, 10 s para leitura; heartbeat a cada 15 s.
+**Conflito** (`uk_exp_expedicao_ativa`): vale o central. O lançamento local vira `conflito`, vai
+para `sync_conflict` com quem lançou antes, e não é reenviado. O indicador continua *Tudo certo*.
 
-Parâmetros em `config.json` → `sync`: `heartbeat_seconds`, `pull_seconds`, `scan_seconds`,
-`scan_window_days`, `batch_size`, `pull_page`, `max_attempts`.
+**Falhas:** erro de rede → o item volta para `pending` sem contar tentativa e o worker reconecta
+(5 → 60 s). Dado recusado → `erro` na hora (aparece nas configurações e o indicador mostra
+*Chame o TI*). Outro erro → nova tentativa com espera crescente; vira `erro` após 10.
+Queda entre o `COMMIT` no MySQL e a confirmação local → o item fica `sending`; ao reiniciar,
+o worker o devolve para `pending` e o passo 4 reconhece o `op_uuid`: **não duplica**.
 
-## Impressão
+O aplicativo só cria `lp_sync_applied_ops` (mesma estrutura do LaundryProduction). Se faltar alguma
+tabela do LaundryControl, não cria nada e mostra "Abra a tela Expedição no LaundryControl uma vez
+para criar as tabelas".
 
-```mermaid
-sequenceDiagram
-    participant W as Tela (WebView)
-    participant P as PHP (PrintController)
-    participant B as Ponte Python (127.0.0.1, token)
-    participant S as Spooler do Windows
-    W->>P: POST /api/print/pesagem {id}
-    P->>P: ReceiptBuilder monta ESC/POS (printer.json)
-    P->>B: POST /print {printer, data_b64} + X-LP-Token
-    B->>S: verifica impressora (existe, não offline/pausada/erro)
-    B->>S: OpenPrinter/StartDoc/WritePrinter (RAW)
-    loop até 8 s
-        B->>S: GetJob (acompanha o trabalho)
-    end
-    B-->>P: impresso | erro (trabalho removido) | sem confirmação
-    P-->>W: mensagem ao usuário
-```
+## O que foi tirado da base
 
-## Empacotamento
+Telas e código de pesagem, secagem, felpas, peso de entrada, cadastros, dashboard e impressão;
+ponte de impressão e Python (ficaram só `vcruntime140*.dll` na pasta do PHP); `SyncEngine`,
+`SyncTables` e a criação de tabelas de negócio no MySQL; comando `open_window` e janela do dashboard;
+`NSIS_HOOK_PREINSTALL` (que mexia em outra instalação).
 
-| Item | Escolha | Motivo |
-|---|---|---|
-| Casca nativa | Tauri 2 (Rust) + WebView2 | Executável pequeno, usa o WebView2 do Windows, sem Chromium próprio |
-| Instalador | NSIS gerado pelo Tauri | Nativo da stack; suporta por máquina, hooks, atualização por cima e desinstalação pelo Windows. MSI/WiX também é suportado pelo Tauri, mas sem os hooks já usados aqui; MSIX exige assinatura para instalar e virtualiza escritas em AppData, o que esconderia a pasta de dados |
-| Runtimes | PHP NTS x64 (windows.php.net) e Python embeddable (python.org) | Oficiais, redistribuíveis, verificados por SHA-256; sem `pip` em tempo de execução |
-| VC++ runtime | `vcruntime140*.dll` do Python embeddable copiadas para o PHP; Rust com CRT estático | Não exige o VC++ Redistributable instalado |
-| WebView2 | `embedBootstrapper` | Já presente no Windows 11/10 atualizado; instala só se faltar (exige internet nesse caso). Para ambiente 100% offline, trocar para `offlineInstaller` em `tauri.conf.json` (o instalador cresce mais de 100 MB) |
+Mantido sem alteração de comportamento: token de sessão, checagem de Host e Origin, senha com DPAPI,
+estáticos só de `/Views`, consultas parametrizadas, logs sem senha, backups e migrações.

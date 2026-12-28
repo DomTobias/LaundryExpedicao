@@ -1,114 +1,100 @@
-# Segurança — LaundryProduction Desktop
+# Segurança — LaundryExpedição
 
-Este documento descreve o modelo de segurança do aplicativo, o comportamento observável no sistema
-(útil para homologação em Cortex XDR, Rapid7 e similares) e as limitações conhecidas.
-O aplicativo **não** usa técnicas de ocultação, injeção, ofuscação ou desativação de mecanismos
-de segurança; todos os processos e arquivos são legítimos e documentados abaixo.
+Modelo de segurança, comportamento observável no sistema (para homologação em Cortex XDR, Rapid7 e
+similares) e limitações conhecidas. O aplicativo **não** usa ocultação, injeção, ofuscação nem
+desativa mecanismos de segurança; todos os processos e arquivos estão listados abaixo.
 
 ## Modelo de segurança
 
+Controles herdados do LaundryProduction Desktop e mantidos sem alteração:
+
 | Ameaça | Controle |
 |---|---|
-| Outro processo ou outro usuário do mesmo computador usando a API local | Token de sessão aleatório (192 bits) por execução, gerado pelo launcher. A WebView recebe o token uma vez e passa a usar cookie `HttpOnly; SameSite=Strict`; requisições sem token recebem 403. |
-| Sites externos acessando o servidor local (CSRF / DNS rebinding) | Servidor só em `127.0.0.1`, porta aleatória; `Host` precisa ser loopback; escrita com `Origin` externo é recusada; sem cabeçalhos CORS. |
-| Exposição de arquivos internos (`.php`, `.db`, `config.json`) | Só são servidos arquivos estáticos dentro de `Views/` com extensões permitidas, após `realpath` (impede `..`/traversal). |
-| Vazamento da senha do MySQL | Senha protegida por DPAPI (usuário Windows) em `config.json`; nunca enviada à interface nem gravada em log (mensagens são filtradas). A senha salva só é reutilizada para o **mesmo** servidor/porta/usuário — trocar o destino exige redigitar a senha. |
-| Injeção de SQL | Todas as consultas usam prepared statements; nomes de tabela vêm de listas fixas no código. |
-| Abuso da ponte de impressão | Escuta só em `127.0.0.1`, exige token `X-LP-Token` (comparação em tempo constante), valida impressora (precisa existir no Windows), tamanho (≤128 KB) e formato; não executa comandos nem lê arquivos. Textos do comprovante têm caracteres de controle removidos. |
-| Navegação da WebView para conteúdo externo | A WebView só navega para a própria aplicação; só `/dashboard` pode abrir em nova janela. Comandos nativos expostos: `open_window` (lista fixa) e `exit_app`. |
-| Adulteração dos binários | Instalação em `C:\Program Files\LaundryProduction` (gravável só por administradores). Runtimes baixados de fontes oficiais com verificação SHA-256 no build. |
-| Dados sensíveis no repositório | `.gitignore` exclui bancos, `config.json` de dados, logs, tokens, certificados e `.env`; o build recusa empacotar `Config/config.json` com credenciais. |
+| Outro processo ou usuário do mesmo computador usando a API local | Token de sessão aleatório (192 bits) por execução, gerado pelo launcher. A WebView recebe o token uma vez (`?le_token=`) e passa a usar o cookie `le_session` `HttpOnly; SameSite=Strict`; o launcher usa `X-LE-Token`. Sem token → 403. |
+| Sites externos acessando o servidor local (CSRF / DNS rebinding) | Servidor só em `127.0.0.1`, porta aleatória; `Host` precisa ser loopback; escrita com `Origin` de outro host é recusada; sem CORS. |
+| Exposição de arquivos internos (`.php`, `.db`, `config.json`) | Só estáticos dentro de `Views/` com extensões permitidas, depois de `realpath` (impede `..`). |
+| Vazamento da senha do MySQL | DPAPI (usuário Windows) no `config.json`; nunca volta para a interface nem vai para log (mensagens filtradas). A senha salva só é reutilizada para o **mesmo** servidor/porta/usuário. |
+| Injeção de SQL | Prepared statements em todas as consultas (SQLite e MySQL); nomes de tabela vêm de listas fixas. |
+| Injeção de HTML | Nomes de rota e cliente são escapados antes de ir para a tela. |
+| Navegação da WebView | Só a própria aplicação local. Único comando nativo exposto: `exit_app` (botão Sair). |
+| Adulteração dos binários | Instalação em `C:\Program Files\LaundryExpedicao` (gravável só por administradores). Runtimes de fontes oficiais com SHA-256 conferido no build; as DLLs do VC++ têm a assinatura da Microsoft conferida. |
+| Dados sensíveis no repositório | `.gitignore` exclui bancos, dados, logs, segredos e o arquivo do prompt; o build recusa empacotar `Config/config.json` com credenciais e remove `demo*.js`. |
 
-### Correções de segurança desta versão (1.1.0)
-- **Autenticação da API local** por token de sessão (antes qualquer processo local podia chamar a API).
-- **A senha salva do MySQL não é mais reutilizada para outro servidor** em `/api/sync/test` e
-  `/api/sync/config` (antes uma requisição podia enviar a credencial a um host arbitrário).
-- Removidos detalhes internos (`_debug`) da resposta 404 da rota de impressão.
-- Instalação movida para `Program Files` (por máquina), protegida contra escrita por usuários comuns.
+Mudanças em relação ao LaundryProduction:
+- Sem ponte de impressão e sem Python (menos um processo e um interpretador).
+- Sem `open_window`: a WebView tem uma janela só.
+- O instalador não executa nada antes de instalar (`NSIS_HOOK_PREINSTALL` vazio) e não toca na
+  instalação nem nos dados do LaundryProduction.
+- O usuário MySQL precisa de bem menos permissões (ver README): leitura do cadastro e da
+  programação, gravação só em `exp_agenda`, inserção em `exp_expedicao`/`exp_auditoria`/`lp_sync_applied_ops`.
 
-A credencial MySQL que existia em `Config/database.php` na versão web foi removida do código antes
-da criação deste repositório, mas **continua no histórico dos repositórios antigos** da versão web.
-Recomenda-se trocar a senha desse usuário no MySQL.
+## Processos
 
-## Compatibilidade com Cortex XDR e Rapid7
-
-Nenhuma ausência de alerta é garantida: o comportamento abaixo deve ser homologado pela equipe de
-segurança. Recomenda-se criar exceções **por caminho e por hash/assinatura**, nunca por nome de processo.
-
-### Processos
-
-Todos são filhos de `LaundryProduction.exe`, sem console (`CREATE_NO_WINDOW`), no mesmo Job Object
+Todos são filhos de `LaundryExpedicao.exe`, sem console (`CREATE_NO_WINDOW`), no mesmo Job Object
 (encerrados junto com o aplicativo). Nenhum serviço do Windows, tarefa agendada, driver ou
-inicialização automática é criado. Nada roda como administrador após a instalação.
+inicialização automática é criado. Nada roda como administrador depois da instalação.
 
 | Processo | Linha de comando (resumo) | Função |
 |---|---|---|
-| `C:\Program Files\LaundryProduction\LaundryProduction.exe` | — | Launcher e janela (WebView2) |
+| `C:\Program Files\LaundryExpedicao\LaundryExpedicao.exe` | — | Launcher e janela (WebView2) |
 | `...\php\php.exe` | `-c php.ini -d extension_dir=… app\Services\Database\cli.php migrate` | Migração do banco na abertura (termina em seguida) |
 | `...\php\php.exe` | `-c php.ini … -S 127.0.0.1:<porta> -t app app\router.php` | Servidor da interface |
-| `...\php\php.exe` | `-c php.ini … app\Services\Sync\worker.php` | Sincronização com o MySQL |
-| `...\python\pythonw.exe` | `-I app\print-bridge\server.py --port <porta> --data-dir <dados>` | Ponte de impressão |
-| `msedgewebview2.exe` | (Microsoft) | Processos do WebView2 Runtime |
+| `...\php\php.exe` | `-c php.ini … app\Services\Sync\worker.php` | Envio e recebimento com o MySQL |
+| `msedgewebview2.exe` | (Microsoft) | WebView2 Runtime |
 
-Comportamentos que podem chamar a atenção de um EDR e sua justificativa:
-- **Interpretadores (PHP/Python) iniciados por um executável e sem janela** — arquitetura do
-  aplicativo; caminhos fixos dentro de `Program Files`, argumentos fixos.
-- **PHP com extensão FFI chamando `crypt32.dll` (`CryptProtectData`/`CryptUnprotectData`)** — usado
-  apenas para proteger a senha do MySQL com DPAPI (`Config/Secret.php`).
-- **Python chamando `winspool.drv`** (`EnumPrinters`, `OpenPrinter`, `WritePrinter`, `GetJob`) —
-  impressão RAW na impressora térmica.
+Comportamentos que podem chamar a atenção de um EDR:
+- **PHP iniciado por um executável, sem janela** — arquitetura do aplicativo; caminhos fixos em
+  `Program Files`, argumentos fixos.
+- **PHP com FFI chamando `crypt32.dll`** (`CryptProtectData`/`CryptUnprotectData`) — só para a
+  senha do MySQL (`Config/Secret.php`).
 - **Reinício automático** de um serviço que caiu (no máximo 5 vezes por minuto).
 
-### Conexões de rede
+## Conexões de rede
 
 | Origem | Destino | Motivo |
 |---|---|---|
-| WebView2 → `php.exe` | `127.0.0.1:<porta aleatória>` (TCP, só loopback) | Interface |
-| `php.exe` → `pythonw.exe` | `127.0.0.1:<porta aleatória>` (TCP, só loopback) | Impressão |
-| `php.exe` (worker) | Servidor MySQL configurado, porta 3306 (padrão) | Sincronização |
-| Instalador | `go.microsoft.com` (somente se o WebView2 Runtime não existir) | Instala o WebView2 |
+| WebView2 → `php.exe` | `127.0.0.1:<porta aleatória>` (só loopback) | Interface |
+| `php.exe` (worker) | Servidor MySQL configurado (3306 por padrão) | Envio e recebimento |
+| Instalador | `go.microsoft.com` (só se faltar o WebView2 Runtime) | Instala o WebView2 |
 
-Não há telemetria, atualização automática ou qualquer outro acesso à internet. O próprio WebView2
-Runtime (Microsoft) pode fazer suas comunicações padrão de atualização.
+Sem telemetria, sem atualização automática, sem outro acesso à internet.
 
-### Arquivos e registro
+## Arquivos e registro
 
 | Local | Conteúdo | Criado por |
 |---|---|---|
-| `C:\Program Files\LaundryProduction\` | Executável, `php\`, `python\`, `app\`, `runtimes.json`, `uninstall.exe` | Instalador |
-| Menu Iniciar / Área de Trabalho | Atalho `LaundryProduction.lnk` | Instalador |
-| `HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\LaundryProduction` | Registro de desinstalação | Instalador |
-| `HKLM\Software\Laundry Production\LaundryProduction` | Pasta de instalação (usado em atualizações) | Instalador |
-| `%LOCALAPPDATA%\LaundryProduction\` | Banco, configuração, backups, logs | Aplicativo |
-| `%LOCALAPPDATA%\br.com.laundryproduction.desktop\` | Dados do WebView2 (cache/cookies) | WebView2 |
+| `C:\Program Files\LaundryExpedicao\` | Executável, `php\` (com `vcruntime140*.dll`), `app\`, `runtimes.json`, `uninstall.exe` | Instalador |
+| Menu Iniciar / Área de Trabalho | Atalho `LaundryExpedicao.lnk` | Instalador |
+| `HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\LaundryExpedicao` | Registro de desinstalação | Instalador |
+| `HKLM\Software\LaundryExpedicao\LaundryExpedicao` | Pasta de instalação (atualizações) | Instalador |
+| `%LOCALAPPDATA%\LaundryExpedicao\` | Banco, configuração, backups, logs | Aplicativo |
+| `%LOCALAPPDATA%\br.com.laundryexpedicao.desktop\` | Dados do WebView2 | WebView2 |
 
-Os dados do aplicativo ficam no perfil do usuário (ACL padrão: só o próprio usuário, SYSTEM e
-administradores).
+Nada disso coincide com os caminhos do LaundryProduction (`LaundryProduction`, `br.com.laundryproduction.desktop`).
 
 ## Assinatura digital (Authenticode)
 
-**Os binários desta versão não estão assinados**: não há certificado de assinatura de código
-disponível. Executáveis sem assinatura tendem a gerar alertas do SmartScreen ("Editor desconhecido")
-e têm reputação menor em EDRs. O build já suporta assinatura (variável `LP_SIGN_THUMBPRINT`, ver
-README) com um certificado legítimo da organização (OV/EV). O caminho de assinatura **ainda não foi
-testado** por falta de certificado.
-
-`php.exe`, `php8.dll` e as extensões são distribuídos sem assinatura pelo projeto PHP. Os binários do
-Python embeddable são assinados pela Python Software Foundation.
+**Os binários desta versão não estão assinados** (não há certificado de assinatura de código).
+Executáveis sem assinatura geram o aviso "Editor desconhecido" do SmartScreen e têm reputação menor
+em EDRs. O build já assina se houver certificado: defina `LE_SIGN_THUMBPRINT` (impressão digital
+SHA-1 de um certificado OV/EV instalado) e, opcionalmente, `LE_SIGN_TIMESTAMP_URL`. Esse caminho
+**não foi testado** por falta de certificado. `php.exe`, `php8.dll` e extensões vêm sem assinatura
+do projeto PHP; `vcruntime140*.dll` são assinadas pela Microsoft.
 
 ## Limitações e pontos para homologação
 
-1. Instalador e executável sem assinatura Authenticode (ver acima).
-2. O token da interface protege contra outros processos e usuários, mas **não** contra código
-   rodando como o mesmo usuário com acesso à memória dos processos ou como administrador.
-3. Sem DPAPI (FFI indisponível), a senha do MySQL é gravada em texto no `config.json` do perfil do
-   usuário; o pacote oficial inclui FFI, então isso só ocorre em ambientes de desenvolvimento.
-4. A conexão com o MySQL não exige TLS por padrão. Em redes não confiáveis, configure TLS no servidor
-   MySQL ou restrinja o acesso à porta 3306 à rede interna.
-5. Os testes de sincronização (`tests/SyncTest.php`) exigem um MySQL de teste e devem ser executados
-   antes da implantação em produção.
+1. Instalador e executável sem assinatura Authenticode.
+2. O token protege contra outros processos e usuários, mas **não** contra código rodando como o
+   mesmo usuário com acesso à memória dos processos, nem como administrador.
+3. Sem FFI (só em ambientes de desenvolvimento com outro PHP), a senha do MySQL fica em texto no
+   `config.json` do perfil do usuário. O PHP do pacote tem FFI e usa DPAPI.
+4. A conexão com o MySQL não exige TLS. Em redes não confiáveis, configure TLS no servidor ou
+   restrinja a porta 3306 à rede interna.
+5. "Hoje" é o relógio deste computador. Um relógio errado lança no dia errado; as configurações
+   alertam diferença maior que 5 minutos em relação ao servidor.
+6. O operador da expedição é fixo por computador (escolhido pelo TI): o lançamento não identifica
+   a pessoa que tocou na tela, só o computador (`registrado_por`).
 
 ## Relatar um problema de segurança
 
-Não abra issue pública com detalhes explorável. Entre em contato diretamente com o mantenedor do
-repositório.
+Não abra issue pública com detalhes exploráveis. Fale diretamente com o mantenedor do repositório.

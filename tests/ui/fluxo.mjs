@@ -90,23 +90,24 @@ try {
   const rota = await js(`[...document.querySelectorAll('#rotas [data-rota]')].find(b => !b.classList.contains('pronto'))?.dataset.rota`);
   await toque(`#rotas [data-rota="${rota}"]`);
   check('toque na rota vai para o cliente', await ate(`document.querySelector('#passo3').classList.contains('ativo')`));
-  const antes = await js(`fetch('/api/expedicao/estado').then(r => r.json()).then(e => e.recentes.length)`);
+  await js(`fetch('/api/expedicao/estado').then(r => r.json()).then(e => { window.__antes = e.recentes.map(x => x.uuid); })`);
   const sel = `#clientes .pi-card.cliente:not(.pronto)`;
   // toque duplo rápido no mesmo cliente
   await js(`(() => { const b = document.querySelector(${JSON.stringify(sel)}); window.__nome = b.querySelector('strong').textContent; b.click(); b.click(); })()`);
   check('tela "Salvo!" aparece', await ate(`document.querySelector('#passo4').classList.contains('ativo')`));
   const seg = (Date.now() - t0) / 1000;
-  check(`lançamento completo em ${seg.toFixed(1)} s pelo script (meta: pessoa nova em até 10 s)`, seg < 10);
+  // O script só confere que o fluxo cabe em 4 ações (peso, OK, rota, cliente); o tempo de uma pessoa nova não se mede assim.
+  check(`lançamento em 4 ações (peso, OK, rota, cliente), ${seg.toFixed(1)} s sem espera da tela`, seg < 10);
   check('Salvo! mostra peso e cliente', await js(`document.querySelector('#p4Peso').textContent === '35,75 kg' && document.querySelector('#p4Cliente').textContent === window.__nome`));
-  const depois = await js(`fetch('/api/expedicao/estado').then(r => r.json()).then(e => e.recentes.filter(x => x.cliente === window.__nome).length)`);
-  check('toque duplo gerou um lançamento só', depois === 1, `recentes deste cliente: ${depois} (antes: ${antes})`);
+  const novos = await js(`fetch('/api/expedicao/estado').then(r => r.json()).then(e => { const n = e.recentes.filter(x => !window.__antes.includes(x.uuid)); window.__novo = n[0]?.uuid; return n.map(x => x.cliente); })`);
+  check('toque duplo gerou um lançamento só', novos.length === 1 && novos[0] === await js('window.__nome'), JSON.stringify(novos));
 
   // ── Desfazer pela tela ──
   await toque('#btnDesfazerSalvo');
   check('Desfazer pede confirmação', await ate(`document.querySelector('#modal').classList.contains('open')`));
   await js(`[...document.querySelectorAll('#modalAcoes button')].find(b => b.textContent.includes('Sim')).click()`);
   check('desfeito: volta ao peso com o valor para corrigir', await ate(`document.querySelector('#passo1').classList.contains('ativo') && document.querySelector('#pesoVal').textContent === '35,75'`));
-  const sumiu = await js(`fetch('/api/expedicao/estado').then(r => r.json()).then(e => !e.recentes.some(x => x.cliente === window.__nome))`);
+  const sumiu = await js(`fetch('/api/expedicao/estado').then(r => r.json()).then(e => !e.recentes.some(x => x.uuid === window.__novo))`);
   check('lançamento desfeito sumiu dos últimos', sumiu);
 
   // ── Peso acima do limite de pergunta e acima de 50.000 ──
@@ -127,7 +128,10 @@ try {
   for (const k of '10') await tecla(k);
   await tecla('Enter');
   await ate(`document.querySelector('#passo2').classList.contains('ativo')`);
-  const r2 = await js(`fetch('/api/expedicao/estado').then(r => r.json()).then(e => e.rotas.find(r => r.clientes.some(c => c.pronto))?.chave)`);
+  // garante um cliente pronto (lançado pela API, como se fosse outro toque)
+  let r2 = await js(`fetch('/api/expedicao/estado').then(r => r.json()).then(e => e.rotas.find(r => r.clientes.some(c => c.pronto))?.chave)`);
+  if (!r2) r2 = await js(`fetch('/api/expedicao/estado').then(r => r.json()).then(async e => { const r = e.rotas[0], c = r.clientes.find(c => !c.pronto); await fetch('/api/expedicao/lancar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ programacao_id: c.programacao_id, data_agenda: r.data_agenda, peso_kg: '7' }) }); await window.LE.pronto; return r.chave; })`);
+  await js(`fetch('/api/expedicao/estado').then(() => new Promise(r => setTimeout(r, 5500)))`);   // a tela atualiza o estado a cada 5 s
   if (r2) {
     await toque(`#rotas [data-rota="${r2}"]`);
     await ate(`document.querySelector('#passo3').classList.contains('ativo')`);
