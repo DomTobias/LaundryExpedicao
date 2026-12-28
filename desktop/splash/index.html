@@ -2,20 +2,20 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
-  <title>Laundry Production</title>
+  <title>LaundryExpedição</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; font-family: Arial, sans-serif; }
-    body { min-height: 100vh; display: flex; align-items: center; justify-content: center; background: #f2f2f2; color: #0d2b2b; }
+    body { min-height: 100vh; display: flex; align-items: center; justify-content: center; background: #f2f2f2; color: #111827; }
     .box { text-align: center; max-width: 560px; padding: 24px; }
-    .logo { width: 96px; height: 96px; border-radius: 22px; background: #00A4A7; margin: 0 auto 22px;
+    .logo { width: 112px; height: 112px; border-radius: 26px; background: #00A4A7; margin: 0 auto 24px;
             display: flex; align-items: center; justify-content: center; box-shadow: 0 12px 25px rgba(0,164,167,.3); }
-    .spinner { width: 42px; height: 42px; border: 4px solid rgba(255,255,255,.35); border-top-color: #fff; border-radius: 50%;
+    .spinner { width: 46px; height: 46px; border: 5px solid rgba(255,255,255,.35); border-top-color: #fff; border-radius: 50%;
                animation: spin .9s linear infinite; }
     @keyframes spin { to { transform: rotate(360deg); } }
-    h1 { font-size: 1.4rem; margin-bottom: 6px; }
-    p { color: #4a7c7d; font-size: .95rem; }
-    .err { display: none; margin-top: 20px; text-align: left; background: #fee2e2; color: #991b1b; padding: 14px 16px;
-           border-radius: 10px; font-size: .9rem; white-space: pre-wrap; word-break: break-word; }
+    h1 { font-size: 28px; margin-bottom: 8px; }
+    p { color: #4b5563; font-size: 20px; }
+    .err { display: none; margin-top: 22px; text-align: left; background: #fee2e2; color: #991b1b; padding: 16px 18px;
+           border-radius: 12px; font-size: 16px; white-space: pre-wrap; word-break: break-word; }
     body.failed .spinner { animation: none; border-color: #fff; }
     body.failed .err { display: block; }
   </style>
@@ -23,14 +23,14 @@
 <body>
   <div class="box">
     <div class="logo"><div class="spinner"></div></div>
-    <h1>Laundry Production</h1>
-    <p id="status">Iniciando serviços locais…</p>
+    <h1>LaundryExpedição</h1>
+    <p id="status">Abrindo…</p>
     <div class="err" id="err"></div>
   </div>
   <script>
-    window.lpError = function (msg) {
+    window.leError = function (msg) {
       document.body.classList.add('failed');
-      document.getElementById('status').textContent = 'Não foi possível iniciar o aplicativo.';
+      document.getElementById('status').textContent = 'O aplicativo não abriu. Chame o TI.';
       document.getElementById('err').textContent = msg;
     };
   </script>

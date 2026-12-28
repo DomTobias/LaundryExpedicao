@@ -2,7 +2,7 @@
 /**
  * SecurityTest — controles de acesso do servidor local (router.php).
  *
- * Sobe um servidor PHP próprio, numa porta livre, com LP_UI_TOKEN definido (como o
+ * Sobe um servidor PHP próprio, numa porta livre, com LE_UI_TOKEN definido (como o
  * aplicativo desktop faz) e uma pasta de dados temporária. Não usa o banco real nem a rede.
  *
  *   php tests\SecurityTest.php
@@ -10,7 +10,7 @@
 require __DIR__ . '/bootstrap.php';
 
 $root  = realpath(__DIR__ . '/..');
-$data  = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'lp_sec_' . getmypid();
+$data  = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'le_sec_' . getmypid();
 @mkdir($data, 0700, true);
 $token = bin2hex(random_bytes(24));
 
@@ -25,8 +25,8 @@ $port = (int) substr(strrchr(stream_socket_get_name($sock, false), ':'), 1);
 fclose($sock);
 
 $env = getenv();
-$env['LP_DATA_DIR'] = $data;
-$env['LP_UI_TOKEN'] = $token;
+$env['LE_DATA_DIR'] = $data;
+$env['LE_UI_TOKEN'] = $token;
 $cmd = [PHP_BINARY, '-S', "127.0.0.1:$port", '-t', $root, $root . DIRECTORY_SEPARATOR . 'router.php'];
 $null = PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null';
 $proc = proc_open($cmd, [0 => ['file', $null, 'r'], 1 => ['file', $null, 'w'], 2 => ['file', $null, 'w']], $pipes, $root, $env);
@@ -54,7 +54,7 @@ function req(int $port, string $method, string $path, array $headers = [], ?stri
 $ready = false;
 for ($i = 0; $i < 60 && !$ready; $i++) {
     usleep(150_000);
-    $ready = req($port, 'GET', '/api/app/health', ['X-LP-Token' => $token])['code'] === 200;
+    $ready = req($port, 'GET', '/api/app/health', ['X-LE-Token' => $token])['code'] === 200;
 }
 echo "Servidor de teste em 127.0.0.1:$port\n";
 check('servidor iniciou', $ready);
@@ -64,16 +64,16 @@ echo "Token de sessão da interface\n";
 check('sem token: tela recusada (403)', req($port, 'GET', '/home')['code'] === 403);
 check('sem token: API recusada (403)', req($port, 'GET', '/api/cliente')['code'] === 403);
 check('sem token: estáticos recusados (403)', req($port, 'GET', '/Views/img/ic_back.svg')['code'] === 403);
-check('token errado recusado', req($port, 'GET', '/api/app/health', ['X-LP-Token' => str_repeat('0', 48)])['code'] === 403);
-check('cookie errado recusado', req($port, 'GET', '/home', ['Cookie' => 'lp_session=abc'])['code'] === 403);
-check('cabeçalho X-LP-Token aceito', req($port, 'GET', '/api/app/health', ['X-LP-Token' => $token])['code'] === 200);
+check('token errado recusado', req($port, 'GET', '/api/app/health', ['X-LE-Token' => str_repeat('0', 48)])['code'] === 403);
+check('cookie errado recusado', req($port, 'GET', '/home', ['Cookie' => 'le_session=abc'])['code'] === 403);
+check('cabeçalho X-LE-Token aceito', req($port, 'GET', '/api/app/health', ['X-LE-Token' => $token])['code'] === 200);
 
-$r = req($port, 'GET', "/home?lp_token=$token");
-check('?lp_token= redireciona (302)', $r['code'] === 302);
+$r = req($port, 'GET', "/home?le_token=$token");
+check('?le_token= redireciona (302)', $r['code'] === 302);
 check('redirecionamento remove o token da URL', (bool) preg_match('#^Location: /home\r?$#mi', $r['headers']), $r['headers']);
-check('cookie HttpOnly e SameSite=Strict', (bool) preg_match('#^Set-Cookie: lp_session=' . $token . '.*HttpOnly.*SameSite=Strict#mi', $r['headers']));
-check('?lp_token= errado não cria sessão', req($port, 'GET', '/home?lp_token=errado')['code'] === 403);
-$cookie = ['Cookie' => "lp_session=$token"];
+check('cookie HttpOnly e SameSite=Strict', (bool) preg_match('#^Set-Cookie: le_session=' . $token . '.*HttpOnly.*SameSite=Strict#mi', $r['headers']));
+check('?le_token= errado não cria sessão', req($port, 'GET', '/home?le_token=errado')['code'] === 403);
+$cookie = ['Cookie' => "le_session=$token"];
 check('cookie de sessão: tela /home', req($port, 'GET', '/home', $cookie)['code'] === 200);
 check('cookie de sessão: API', req($port, 'GET', '/api/cliente', $cookie)['code'] === 200);
 check('cookie de sessão: estáticos', req($port, 'GET', '/Views/img/ic_back.svg', $cookie)['code'] === 200);

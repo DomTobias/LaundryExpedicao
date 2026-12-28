@@ -8,10 +8,9 @@
  *   php Services/Database/cli.php restore <arquivo>   restaura (feche o aplicativo antes!)
  *   php Services/Database/cli.php check               integridade + chaves estrangeiras + fila
  *
- * Usa LP_DATA_DIR (padrão do aplicativo: %LOCALAPPDATA%\LaundryProduction).
+ * Usa LE_DATA_DIR (padrão do aplicativo: %LOCALAPPDATA%\LaundryExpedicao).
  */
 require_once __DIR__ . '/../../Config/database.php';
-require_once __DIR__ . '/../Sync/SyncTables.php';
 AppConfig::bootTimezone();
 
 $cmd = $argv[1] ?? 'help';
@@ -41,7 +40,7 @@ try {
             if ($file === '') throw new InvalidArgumentException('Informe o arquivo de backup.');
             if (!is_file($file)) $file = Backup::dir() . DIRECTORY_SEPARATOR . basename($file);
             $lock = fopen(AppConfig::path('sync-worker.lock'), 'c');
-            if (!flock($lock, LOCK_EX | LOCK_NB)) throw new RuntimeException('Feche o Laundry Production antes de restaurar.');
+            if (!flock($lock, LOCK_EX | LOCK_NB)) throw new RuntimeException('Feche o LaundryExpedicao antes de restaurar.');
             Backup::restore($file, AppConfig::dbPath());
             $db = Database::open(AppConfig::dbPath());
             Migrator::migrate($db);
@@ -56,7 +55,7 @@ try {
             $fk = $db->query('PRAGMA foreign_key_check')->fetchAll();
             $out('foreign_key_check: ' . ($fk ? count($fk) . ' violação(ões)' : 'ok'));
             foreach ($db->query("SELECT status, COUNT(*) n FROM sync_queue GROUP BY status") as $r) $out("fila {$r['status']}: {$r['n']}");
-            foreach (SyncTables::names() as $t) $out(str_pad($t, 16) . (int) $db->query("SELECT COUNT(*) FROM $t")->fetchColumn());
+            foreach (['planta', 'operador', 'rota_programada', 'situacao_dia', 'expedicao'] as $t) $out(str_pad($t, 16) . (int) $db->query("SELECT COUNT(*) FROM $t")->fetchColumn());
             break;
 
         default:

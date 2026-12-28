@@ -5,15 +5,17 @@
  *   php Services/Sync/worker.php            (loop contínuo)
  *   php Services/Sync/worker.php --once     (um ciclo; usado em testes/diagnóstico)
  *
- * - Verifica a fila local a cada 1 s (consulta barata no SQLite) → envio imediato.
  * - Testa a conexão com o MySQL periodicamente (heartbeat) com timeout curto;
  *   quando cai, tenta reconectar com backoff (5 s → 60 s) sem consultar em excesso.
- * - Pull incremental a cada sync.pull_seconds; varredura de alterações legadas a cada sync.scan_seconds.
+ * - Confere se as tabelas do LaundryControl existem (nunca as cria).
  * - Grava estado em sync_state (lido pela interface).
  * - Lock exclusivo impede duas instâncias.
+ *
+ * Envio e recebimento: Services/Sync/ExpedicaoSync.php (etapa 4).
  */
 require_once __DIR__ . '/../../Config/database.php';
-require_once __DIR__ . '/SyncEngine.php';
+require_once __DIR__ . '/SyncState.php';
+require_once __DIR__ . '/CentralDb.php';
 
 AppConfig::bootTimezone();
 ini_set('display_errors', 'stderr');
@@ -33,9 +35,8 @@ $state->setMany(['worker_pid' => getmypid(), 'worker_started_at' => date('Y-m-d 
 AppConfig::log('sync.log', 'Serviço de sincronização iniciado (pid ' . getmypid() . ')');
 
 $my = null;
-$schemaReady = false;
 $nextConnectAt = 0.0; $connectBackoff = 5;
-$lastHeartbeatWrite = 0.0; $lastPing = 0.0; $lastPull = 0.0; $lastScan = 0.0;
+$lastHeartbeatWrite = 0.0; $lastPing = 0.0;
 $lastStatus = null;
 
 $setStatus = function (string $status, ?string $error = null) use ($state, &$lastStatus) {
@@ -65,28 +66,27 @@ while (true) {
 
     if (!CentralDb::isConfigured($cfg)) {
         if ($lastStatus !== 'not_configured') $setStatus('not_configured');
-        $my = null; $schemaReady = false;
+        $my = null;
         if ($once) break;
         sleep(2);
         continue;
     }
 
-    $force = $state->get('force_sync') === '1';
-    if ($force) { $state->delete('force_sync'); $nextConnectAt = 0; $lastPull = 0; $lastScan = 0; }
-
-    $pending = (int) $local->query("SELECT COUNT(*) FROM sync_queue WHERE status = 'pending'
-                                    AND next_attempt_at <= strftime('%Y-%m-%d %H:%M:%f','now')")->fetchColumn();
-
     try {
-        // ── Conexão / heartbeat ─────────────────────────────────────────
         if ($my === null) {
             if ($now >= $nextConnectAt) {
                 try {
                     $my = CentralDb::connect($cfg['mysql']);
-                    CentralDb::ensureSchema($my);
-                    $schemaReady = true;
-                    $connectBackoff = 5; $lastPing = $now;
-                    $setStatus('connected');
+                    $missing = CentralDb::missingTables($my);
+                    if ($missing) {
+                        $my = null;
+                        $nextConnectAt = $now + 60;
+                        $setStatus('schema_missing', CentralDb::MSG_SEM_TABELAS . ' (faltam: ' . implode(', ', $missing) . ').');
+                    } else {
+                        CentralDb::ensureSchema($my);
+                        $connectBackoff = 5; $lastPing = $now;
+                        $setStatus('connected');
+                    }
                 } catch (Throwable $e) {
                     $my = null;
                     $nextConnectAt = $now + $connectBackoff;
@@ -99,51 +99,14 @@ while (true) {
             $lastPing = $now;
             $state->set('mysql_checked_at', date('Y-m-d H:i:s'));
         }
-
-        // ── Sincronização ───────────────────────────────────────────────
-        if ($my !== null && $schemaReady) {
-            $doPull = $force || $now - $lastPull >= (int) $cfg['sync']['pull_seconds'];
-            $doScan = $force || $now - $lastScan >= (int) $cfg['sync']['scan_seconds'];
-
-            if ($pending > 0 || $doPull || $doScan) {
-                $state->set('syncing', '1');
-                $engine = new SyncEngine($local, $my, $cfg);
-                try {
-                    while ($pending > 0) {
-                        [$sent, $failed, $conf] = $engine->push();
-                        if ($sent + $conf > 0) $state->set('last_push_at', date('Y-m-d H:i:s'));
-                        if ($sent + $failed + $conf === 0) break;
-                        $pending = (int) $local->query("SELECT COUNT(*) FROM sync_queue WHERE status = 'pending'
-                                    AND next_attempt_at <= strftime('%Y-%m-%d %H:%M:%f','now')")->fetchColumn();
-                        if ($failed > 0) break;
-                    }
-                    if ($doScan) {
-                        $s = $engine->scan();
-                        $lastScan = microtime(true);
-                        if (array_sum($s)) AppConfig::log('sync.log', 'Varredura central: ' . json_encode($s));
-                    }
-                    if ($doPull || $doScan) {
-                        $n = $engine->pull();
-                        $lastPull = microtime(true);
-                        $state->set('last_pull_at', date('Y-m-d H:i:s'));
-                        if ($n) AppConfig::log('sync.log', "Pull: $n registro(s) atualizados do central");
-                    }
-                    $state->setMany(['last_sync_at' => date('Y-m-d H:i:s'), 'syncing' => '0']);
-                } finally {
-                    $state->set('syncing', '0');
-                }
-            }
-        }
     } catch (Throwable $e) {
+        $my = null;
+        $nextConnectAt = microtime(true) + $connectBackoff;
         if (CentralDb::isConnectionError($e)) {
-            $my = null; $schemaReady = false;
-            $nextConnectAt = microtime(true) + $connectBackoff;
             $setStatus('disconnected', $e->getMessage());
         } else {
             $state->setMany(['last_error' => mb_substr(AppConfig::redact($e->getMessage()), 0, 500), 'last_error_at' => date('Y-m-d H:i:s')]);
             AppConfig::log('sync.log', 'Erro na sincronização: ' . get_class($e) . ': ' . $e->getMessage());
-            $my = null; $schemaReady = false;      // reconecta no próximo ciclo
-            $nextConnectAt = microtime(true) + 5;
         }
     }
 

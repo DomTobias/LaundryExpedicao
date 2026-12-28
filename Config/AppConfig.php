@@ -3,13 +3,12 @@
  * AppConfig — caminhos, configuração local e bootstrap comum (servidor web, worker e CLI).
  *
  * Diretório de dados (persistente, fora da pasta de instalação):
- *   - LP_DATA_DIR (definido pelo aplicativo desktop: %LOCALAPPDATA%\LaundryProduction)
+ *   - LE_DATA_DIR (definido pelo aplicativo desktop: %LOCALAPPDATA%\LaundryExpedicao)
  *   - fallback de desenvolvimento: <projeto>/data
  *
  * Arquivos em <dados>:
- *   laundry.db          banco SQLite operacional
- *   config.json         configuração (MySQL, sincronização) — NÃO versionado
- *   printer.json        configuração de impressão
+ *   expedicao.db        banco SQLite operacional
+ *   config.json         configuração (MySQL, planta, operador, computador) — NÃO versionado
  *   backups/            cópias do banco
  *   logs/               logs (sem senhas)
  */
@@ -37,12 +36,16 @@ final class AppConfig
         ],
         'sync' => [
             'heartbeat_seconds'   => 15,
-            'pull_seconds'        => 30,
-            'scan_seconds'        => 120,  // detecção de alterações feitas por sistemas legados
-            'scan_window_days'    => 45,   // janela de varredura para tabelas de movimentação
-            'batch_size'          => 50,
-            'pull_page'           => 500,
-            'max_attempts'        => 10,
+            'pull_seconds'        => 30,   // recebe plantas, operadores, programação e situação do dia
+            'undo_seconds'        => 60,   // prazo do Desfazer; o envio só começa depois dele
+            'max_attempts'        => 10,   // erros de dados seguidos até o lançamento virar "erro"
+        ],
+        // Escolhidos pelo TI nas configurações (o operador da expedição não escolhe nada).
+        'expedicao' => [
+            'planta_id'          => null,     // planta.id do central
+            'operador_id'        => null,     // operador.id do central (exp_expedicao.id_operador)
+            'computador_nome'    => '',       // ex.: "Expedição 1" (vai em registrado_por)
+            'peso_max_pergunta'  => 2000,     // acima disso, pergunta "Está certo?"
         ],
         'backup' => [
             'keep'        => 30,
@@ -57,7 +60,7 @@ final class AppConfig
 
     public static function dataDir(): string
     {
-        $dir = getenv('LP_DATA_DIR') ?: (self::projectDir() . DIRECTORY_SEPARATOR . 'data');
+        $dir = getenv('LE_DATA_DIR') ?: (self::projectDir() . DIRECTORY_SEPARATOR . 'data');
         if (!is_dir($dir)) {
             @mkdir($dir, 0700, true);
         }
@@ -72,7 +75,7 @@ final class AppConfig
         return $p;
     }
 
-    public static function dbPath(): string    { return getenv('LP_DB_PATH') ?: self::path('laundry.db'); }
+    public static function dbPath(): string    { return getenv('LE_DB_PATH') ?: self::path('expedicao.db'); }
     public static function configPath(): string { return self::path('config.json'); }
     public static function logPath(string $name): string { return self::path('logs', $name); }
 
@@ -146,7 +149,7 @@ final class AppConfig
     /** Define o fuso horário do PHP igual ao do Windows (o SQLite usa 'localtime' do SO). */
     public static function bootTimezone(): void
     {
-        $tz = getenv('LP_TZ') ?: null;
+        $tz = getenv('LE_TZ') ?: null;
         if (!$tz) {
             try { $tz = self::get()['timezone'] ?? null; } catch (Throwable) { $tz = null; }
         }

@@ -1,13 +1,12 @@
-// Laundry Production — aplicativo desktop (Tauri 2).
+// LaundryExpedição — aplicativo desktop (Tauri 2).
 //
 // Responsabilidades do processo nativo:
 //   1. Garantir instância única (focar a janela existente).
-//   2. Preparar a pasta de dados do usuário (%LOCALAPPDATA%\LaundryProduction).
+//   2. Preparar a pasta de dados do usuário (%LOCALAPPDATA%\LaundryExpedicao).
 //   3. Migrar o banco SQLite local (com backup) antes de abrir a interface.
 //   4. Iniciar, sem janelas de console, os serviços filhos:
-//        - servidor PHP (php -S 127.0.0.1:<porta livre>)  → interface MVC original
+//        - servidor PHP (php -S 127.0.0.1:<porta livre>)  → interface
 //        - serviço de sincronização SQLite ⇄ MySQL (PHP CLI)
-//        - serviço de impressão (Python embeddable)
 //      Todos ficam num Job Object do Windows: se o aplicativo terminar (inclusive
 //      por falha), o Windows encerra os filhos — nada fica órfão.
 //   5. Verificar a saúde do backend e então navegar a janela para a aplicação.
@@ -31,9 +30,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-const APP_DIR_NAME: &str = "LaundryProduction";
-/// Telas que podem abrir em janela própria (links target="_blank").
-const NEW_WINDOW_ALLOWLIST: &[&str] = &["/dashboard"];
+const APP_DIR_NAME: &str = "LaundryExpedicao";
 
 // ─────────────────────────────────────────────────────────────────────
 //  Log do launcher
@@ -95,7 +92,6 @@ impl Job {
 enum Kind {
     Web,
     Sync,
-    Printer,
 }
 
 impl Kind {
@@ -103,14 +99,12 @@ impl Kind {
         match self {
             Kind::Web => "servidor web (PHP)",
             Kind::Sync => "sincronização",
-            Kind::Printer => "impressão",
         }
     }
     fn log_file(self) -> &'static str {
         match self {
             Kind::Web => "php-server.log",
             Kind::Sync => "sync-worker.out.log",
-            Kind::Printer => "print-bridge.out.log",
         }
     }
 }
@@ -126,13 +120,10 @@ struct Services {
     app_dir: PathBuf,
     data_dir: PathBuf,
     logs: PathBuf,
-    token: String,
     /// Token de sessão da interface: só a WebView deste aplicativo acessa a API local.
     ui_token: String,
     tz: String,
     web_port: Mutex<u16>,
-    bridge_port: u16,
-    base_url: Mutex<Option<String>>,
     children: Mutex<Vec<Managed>>,
     job: Option<Job>,
     shutting_down: AtomicBool,
@@ -161,12 +152,8 @@ impl Services {
         let mut cmd = Command::new(program);
         cmd.args(args)
             .current_dir(&self.app_dir)
-            .env("LP_DATA_DIR", &self.data_dir)
-            .env("LP_TZ", &self.tz)
-            .env("LP_BRIDGE_PORT", self.bridge_port.to_string())
-            .env("LP_BRIDGE_TOKEN", &self.token)
-            .env("PYTHONDONTWRITEBYTECODE", "1")
-            .env("PYTHONIOENCODING", "utf-8")
+            .env("LE_DATA_DIR", &self.data_dir)
+            .env("LE_TZ", &self.tz)
             .stdin(Stdio::null())
             .stdout(Stdio::from(out))
             .stderr(Stdio::from(err))
@@ -193,21 +180,10 @@ impl Services {
                 a.push(self.app_dir.join("Services").join("Sync").join("worker.php").display().to_string());
                 (self.php(), a)
             }
-            Kind::Printer => (
-                self.res_dir.join("python").join("pythonw.exe"),
-                vec![
-                    "-I".into(),
-                    self.app_dir.join("print-bridge").join("server.py").display().to_string(),
-                    "--port".into(),
-                    self.bridge_port.to_string(),
-                    "--data-dir".into(),
-                    self.data_dir.display().to_string(),
-                ],
-            ),
         };
         let mut cmd = self.command(&program, &args, kind.log_file())?;
         if kind == Kind::Web {
-            cmd.env("LP_UI_TOKEN", &self.ui_token);
+            cmd.env("LE_UI_TOKEN", &self.ui_token);
         }
         let child = cmd.spawn()?;
         if let Some(job) = &self.job {
@@ -257,7 +233,7 @@ impl Services {
         };
         let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
         let req = format!(
-            "GET /api/app/health HTTP/1.0\r\nHost: {addr}\r\nX-LP-Token: {}\r\nConnection: close\r\n\r\n",
+            "GET /api/app/health HTTP/1.0\r\nHost: {addr}\r\nX-LE-Token: {}\r\nConnection: close\r\n\r\n",
             self.ui_token
         );
         if s.write_all(req.as_bytes()).is_err() {
@@ -265,7 +241,7 @@ impl Services {
         }
         let mut buf = String::new();
         let _ = s.read_to_string(&mut buf);
-        buf.starts_with("HTTP/1.") && buf.contains(" 200 ") && buf.contains("laundry-production")
+        buf.starts_with("HTTP/1.") && buf.contains(" 200 ") && buf.contains("laundry-expedicao")
     }
 
     fn wait_web(&self, timeout: Duration) -> bool {
@@ -381,7 +357,7 @@ fn random_token() -> String {
 }
 
 /// Pasta de dados: portátil (data\ ao lado do .exe, se existir portable.flag),
-/// LP_DATA_DIR (desenvolvimento) ou %LOCALAPPDATA%\LaundryProduction.
+/// LE_DATA_DIR (desenvolvimento) ou %LOCALAPPDATA%\LaundryExpedicao.
 fn data_dir() -> PathBuf {
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
@@ -390,7 +366,7 @@ fn data_dir() -> PathBuf {
             }
         }
     }
-    if let Ok(d) = std::env::var("LP_DATA_DIR") {
+    if let Ok(d) = std::env::var("LE_DATA_DIR") {
         return PathBuf::from(d);
     }
     let base = std::env::var("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|_| std::env::temp_dir());
@@ -398,7 +374,7 @@ fn data_dir() -> PathBuf {
 }
 
 fn show_error(w: &WebviewWindow, msg: &str) {
-    let js = format!("window.lpError && window.lpError({})", serde_json::to_string(msg).unwrap_or_default());
+    let js = format!("window.leError && window.leError({})", serde_json::to_string(msg).unwrap_or_default());
     let _ = w.eval(&js);
 }
 
@@ -418,32 +394,7 @@ fn is_allowed_nav(url: &Url, services: &Services) -> bool {
 // ─────────────────────────────────────────────────────────────────────
 //  Comandos chamados pela interface
 // ─────────────────────────────────────────────────────────────────────
-#[tauri::command]
-async fn open_window(app: AppHandle, path: String) -> Result<(), String> {
-    if !NEW_WINDOW_ALLOWLIST.contains(&path.as_str()) {
-        return Err("Janela não permitida.".into());
-    }
-    let services = app.state::<Arc<Services>>().inner().clone();
-    let base = services.base_url.lock().unwrap().clone().ok_or("Aplicação ainda iniciando.")?;
-    let label = path.trim_start_matches('/').replace('/', "_");
-    if let Some(w) = app.get_webview_window(&label) {
-        let _ = w.unminimize();
-        let _ = w.set_focus();
-        return Ok(());
-    }
-    let url: Url = format!("{base}{path}").parse().map_err(|e| format!("{e}"))?;
-    let nav = services.clone();
-    WebviewWindowBuilder::new(&app, label, WebviewUrl::External(url))
-        .title("Dashboard · Laundry Production")
-        .inner_size(1440.0, 900.0)
-        .maximized(true)
-        .on_navigation(move |u| is_allowed_nav(u, &nav))
-        .build()
-        .map_err(|e| e.to_string())?;
-    Ok(())
-}
-
-/// Botão "Sair" da tela inicial: encerra o aplicativo e os serviços.
+/// Botão "Sair" das configurações: encerra o aplicativo e os serviços.
 #[tauri::command]
 fn exit_app(app: AppHandle) {
     if let Some(s) = app.try_state::<Arc<Services>>() {
@@ -462,10 +413,8 @@ fn boot(app: AppHandle, services: Arc<Services>) {
         show_error(&main, &format!("{msg}\n\nLogs: {}", services.logs.display()));
     };
 
-    for (label, path) in [("PHP", services.php()), ("Python", services.res_dir.join("python").join("pythonw.exe"))] {
-        if !path.exists() {
-            return fail(format!("Componente {label} não encontrado ({}). Reinstale o aplicativo.", path.display()));
-        }
+    if !services.php().exists() {
+        return fail(format!("Componente PHP não encontrado ({}). Reinstale o aplicativo.", services.php().display()));
     }
     if !services.app_dir.join("router.php").exists() {
         return fail(format!("Arquivos da aplicação não encontrados em {}.", services.app_dir.display()));
@@ -493,20 +442,17 @@ fn boot(app: AppHandle, services: Arc<Services>) {
         return fail("O servidor da aplicação não iniciou.".into());
     }
 
-    for k in [Kind::Sync, Kind::Printer] {
-        if let Err(e) = services.start(k) {
-            // A operação local continua mesmo sem sincronização/impressão.
-            log_line(&services.logs, &e);
-        }
+    if let Err(e) = services.start(Kind::Sync) {
+        // A operação local continua mesmo sem sincronização.
+        log_line(&services.logs, &e);
     }
 
     let port = *services.web_port.lock().unwrap();
     let base = format!("http://127.0.0.1:{port}");
-    *services.base_url.lock().unwrap() = Some(base.clone());
     log_line(&services.logs, &format!("Aplicação disponível em {base}"));
     // O token vai na URL só nesta primeira navegação; o servidor o troca por um cookie
     // HttpOnly/SameSite=Strict e redireciona para /home sem o parâmetro.
-    match format!("{base}/home?lp_token={}", services.ui_token).parse::<Url>() {
+    match format!("{base}/home?le_token={}", services.ui_token).parse::<Url>() {
         Ok(url) => {
             if let Err(e) = main.navigate(url) {
                 return fail(format!("Falha ao abrir a interface: {e}"));
@@ -529,7 +475,7 @@ fn main() {
     let data = data_dir();
     let logs = data.join("logs");
     let _ = fs::create_dir_all(&logs);
-    log_line(&logs, &format!("Laundry Production {} iniciando", env!("CARGO_PKG_VERSION")));
+    log_line(&logs, &format!("LaundryExpedição {} iniciando", env!("CARGO_PKG_VERSION")));
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -539,14 +485,14 @@ fn main() {
                 let _ = w.set_focus();
             }
         }))
-        .invoke_handler(tauri::generate_handler![open_window, exit_app])
+        .invoke_handler(tauri::generate_handler![exit_app])
         .setup(move |app| {
             let res_dir = normal_path(
-                std::env::var("LP_RES_DIR")
+                std::env::var("LE_RES_DIR")
                     .map(PathBuf::from)
                     .unwrap_or_else(|_| app.path().resource_dir().expect("pasta de recursos")),
             );
-            let app_dir = normal_path(std::env::var("LP_APP_DIR").map(PathBuf::from).unwrap_or_else(|_| res_dir.join("app")));
+            let app_dir = normal_path(std::env::var("LE_APP_DIR").map(PathBuf::from).unwrap_or_else(|_| res_dir.join("app")));
             let tz = iana_time_zone::get_timezone().unwrap_or_else(|_| "America/Sao_Paulo".into());
 
             let services = Arc::new(Services {
@@ -554,12 +500,9 @@ fn main() {
                 app_dir,
                 data_dir: data.clone(),
                 logs: logs.clone(),
-                token: random_token(),
                 ui_token: random_token(),
                 tz: tz.clone(),
                 web_port: Mutex::new(free_port().unwrap_or(0)),
-                bridge_port: free_port().unwrap_or(0),
-                base_url: Mutex::new(None),
                 children: Mutex::new(vec![]),
                 job: Job::new(),
                 shutting_down: AtomicBool::new(false),
@@ -569,7 +512,7 @@ fn main() {
 
             let nav = services.clone();
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                .title("Laundry Production")
+                .title("LaundryExpedição")
                 .inner_size(1366.0, 820.0)
                 .min_inner_size(1024.0, 680.0)
                 .fullscreen(true)

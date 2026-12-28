@@ -1,14 +1,13 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permite que a interface local (servidor PHP em 127.0.0.1) chame os comandos do aplicativo (ex.: abrir o dashboard em janela própria).",
-  "windows": ["main", "dashboard"],
+  "description": "Permite que a interface local (servidor PHP em 127.0.0.1) encerre o aplicativo pelo botão Sair das configurações.",
+  "windows": ["main"],
   "remote": {
     "urls": ["http://127.0.0.1:*/*"]
   },
   "permissions": [
     "core:default",
-    "allow-open-window",
     "allow-exit-app"
   ]
 }

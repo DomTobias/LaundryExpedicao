@@ -39,41 +39,41 @@
   };
 
   function ensureCss() {
-    if (document.querySelector('link[data-lp-desktop]')) return;
+    if (document.querySelector('link[data-le-desktop]')) return;
     const l = document.createElement('link');
-    l.rel = 'stylesheet'; l.href = '/Views/desktop/desktop.css'; l.dataset.lpDesktop = '1';
+    l.rel = 'stylesheet'; l.href = '/Views/desktop/desktop.css'; l.dataset.leDesktop = '1';
     document.head.appendChild(l);
   }
 
   // ── Indicador ───────────────────────────────────────────
   function buildIndicator() {
     const root = document.createElement('div');
-    root.className = 'lp-sync';
+    root.className = 'le-sync';
     root.dataset.state = 'unknown';
     root.innerHTML = `
-      <div class="lp-sync-panel" role="dialog" aria-label="Sincronização">
-        <h4><span class="lp-sync-dot"></span><span class="lp-p-title">Sincronização</span></h4>
+      <div class="le-sync-panel" role="dialog" aria-label="Sincronização">
+        <h4><span class="le-sync-dot"></span><span class="le-p-title">Sincronização</span></h4>
         <dl>
-          <dt>Estado</dt><dd class="lp-p-state">—</dd>
-          <dt>Última sincronização</dt><dd class="lp-p-last">—</dd>
-          <dt>Última verificação</dt><dd class="lp-p-check">—</dd>
-          <dt>Pendentes</dt><dd class="lp-p-pending">—</dd>
-          <dt>Com erro</dt><dd class="lp-p-errors">—</dd>
-          <dt>Conflitos</dt><dd class="lp-p-conflicts">—</dd>
+          <dt>Estado</dt><dd class="le-p-state">—</dd>
+          <dt>Última sincronização</dt><dd class="le-p-last">—</dd>
+          <dt>Última verificação</dt><dd class="le-p-check">—</dd>
+          <dt>Pendentes</dt><dd class="le-p-pending">—</dd>
+          <dt>Com erro</dt><dd class="le-p-errors">—</dd>
+          <dt>Conflitos</dt><dd class="le-p-conflicts">—</dd>
         </dl>
-        <div class="lp-sync-err"></div>
-        <div class="lp-sync-actions">
-          <button type="button" class="lp-sync-btn primary lp-p-retry">Tentar sincronizar novamente</button>
-          <div class="lp-sync-links">
-            <a class="lp-sync-btn" href="/configuracoes/sincronizacao">Conexão MySQL</a>
-            <a class="lp-sync-btn" href="/configuracoes/impressao">Impressora</a>
+        <div class="le-sync-err"></div>
+        <div class="le-sync-actions">
+          <button type="button" class="le-sync-btn primary le-p-retry">Tentar sincronizar novamente</button>
+          <div class="le-sync-links">
+            <a class="le-sync-btn" href="/configuracoes/sincronizacao">Conexão MySQL</a>
+            <a class="le-sync-btn" href="/configuracoes/impressao">Impressora</a>
           </div>
         </div>
       </div>
-      <div class="lp-sync-pill" tabindex="0" role="button" aria-haspopup="dialog">
-        <span class="lp-sync-dot"></span>
-        <span class="lp-sync-label">${LABELS.unknown}</span>
-        <span class="lp-sync-badge"></span>
+      <div class="le-sync-pill" tabindex="0" role="button" aria-haspopup="dialog">
+        <span class="le-sync-dot"></span>
+        <span class="le-sync-label">${LABELS.unknown}</span>
+        <span class="le-sync-badge"></span>
       </div>`;
 
     // Dashboard (tema escuro, tela cheia): integra ao rodapé em vez de flutuar.
@@ -88,14 +88,14 @@
       document.body.appendChild(root);
     }
 
-    const pill = root.querySelector('.lp-sync-pill');
+    const pill = root.querySelector('.le-sync-pill');
     const toggle = () => { root.classList.toggle('open'); if (root.classList.contains('open')) refresh(); };
     pill.addEventListener('click', toggle);
     pill.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
     document.addEventListener('click', e => { if (!root.contains(e.target)) root.classList.remove('open'); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape') root.classList.remove('open'); });
 
-    const retry = root.querySelector('.lp-p-retry');
+    const retry = root.querySelector('.le-p-retry');
     retry.addEventListener('click', async () => {
       retry.disabled = true; retry.textContent = 'Solicitando…';
       try {
@@ -114,26 +114,26 @@
     const state = s.state in LABELS ? s.state : 'unknown';
     root.dataset.state = state;
     root.title = TIPS[state];
-    const pill = root.querySelector('.lp-sync-pill');
+    const pill = root.querySelector('.le-sync-pill');
     pill.setAttribute('aria-label', TIPS[state]);
-    root.querySelector('.lp-sync-label').textContent = LABELS[state];
+    root.querySelector('.le-sync-label').textContent = LABELS[state];
 
-    const badge = root.querySelector('.lp-sync-badge');
+    const badge = root.querySelector('.le-sync-badge');
     const pend = (s.pending || 0) + (s.errors || 0);
     badge.textContent = pend > 99 ? '99+' : String(pend);
     badge.classList.toggle('show', pend > 0);
     badge.classList.toggle('err', (s.errors || 0) > 0);
     badge.title = pend ? `${s.pending} pendente(s), ${s.errors} com erro` : '';
 
-    root.querySelector('.lp-p-title').textContent = LABELS[state];
-    root.querySelector('.lp-p-state').textContent = s.connected ? 'Conectado' : (state === 'not_configured' ? 'Não configurado' : 'Desconectado');
-    root.querySelector('.lp-p-last').textContent = fmtDate(s.last_sync);
-    root.querySelector('.lp-p-check').textContent = fmtDate(s.last_check);
-    root.querySelector('.lp-p-pending').textContent = s.pending ?? 0;
-    root.querySelector('.lp-p-errors').textContent = s.errors ?? 0;
-    root.querySelector('.lp-p-conflicts').textContent = s.conflicts ?? 0;
+    root.querySelector('.le-p-title').textContent = LABELS[state];
+    root.querySelector('.le-p-state').textContent = s.connected ? 'Conectado' : (state === 'not_configured' ? 'Não configurado' : 'Desconectado');
+    root.querySelector('.le-p-last').textContent = fmtDate(s.last_sync);
+    root.querySelector('.le-p-check').textContent = fmtDate(s.last_check);
+    root.querySelector('.le-p-pending').textContent = s.pending ?? 0;
+    root.querySelector('.le-p-errors').textContent = s.errors ?? 0;
+    root.querySelector('.le-p-conflicts').textContent = s.conflicts ?? 0;
 
-    const err = root.querySelector('.lp-sync-err');
+    const err = root.querySelector('.le-sync-err');
     let msg = '';
     if (state === 'worker_down') msg = 'O serviço de sincronização não está respondendo. Reinicie o aplicativo.';
     else if (s.queue_errors && s.queue_errors.length) msg = `${s.queue_errors[0].tabela}: ${s.queue_errors[0].last_error || 'erro'}`;

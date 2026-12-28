@@ -18,7 +18,7 @@ final class Backup
     public static function create(PDO $db, string $reason = 'manual'): string
     {
         $reason = preg_replace('/[^a-z0-9_-]+/i', '-', $reason);
-        $file = self::dir() . DIRECTORY_SEPARATOR . 'laundry_' . date('Ymd_His') . "_{$reason}.db";
+        $file = self::dir() . DIRECTORY_SEPARATOR . 'expedicao_' . date('Ymd_His') . "_{$reason}.db";
         $i = 1;
         while (file_exists($file)) {
             $file = preg_replace('/(\.db)$/', "_$i.db", $file); $i++;
@@ -35,7 +35,7 @@ final class Backup
         $cfg = AppConfig::get()['backup'];
         if (empty($cfg['daily'])) return null;
         $today = date('Ymd');
-        foreach (glob(self::dir() . DIRECTORY_SEPARATOR . "laundry_{$today}_*_daily*.db") ?: [] as $_) {
+        foreach (glob(self::dir() . DIRECTORY_SEPARATOR . "expedicao_{$today}_*_daily*.db") ?: [] as $_) {
             return null;
         }
         return self::create($db, 'daily');
@@ -43,7 +43,7 @@ final class Backup
 
     public static function list(): array
     {
-        $files = glob(self::dir() . DIRECTORY_SEPARATOR . 'laundry_*.db') ?: [];
+        $files = glob(self::dir() . DIRECTORY_SEPARATOR . 'expedicao_*.db') ?: [];
         rsort($files);
         return array_map(fn($f) => ['file' => basename($f), 'size' => filesize($f), 'mtime' => date('Y-m-d H:i:s', filemtime($f))], $files);
     }
@@ -51,7 +51,7 @@ final class Backup
     private static function rotate(): void
     {
         $keep  = max(3, (int) (AppConfig::get()['backup']['keep'] ?? 30));
-        $files = glob(self::dir() . DIRECTORY_SEPARATOR . 'laundry_*.db') ?: [];
+        $files = glob(self::dir() . DIRECTORY_SEPARATOR . 'expedicao_*.db') ?: [];
         // Backups de migração nunca são removidos automaticamente.
         $files = array_values(array_filter($files, fn($f) => !str_contains($f, 'pre-migration')));
         rsort($files);

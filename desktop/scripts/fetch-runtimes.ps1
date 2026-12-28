@@ -2,12 +2,17 @@
   fetch-runtimes.ps1 — baixa e prepara os runtimes empacotados no aplicativo.
 
   Resultado em desktop\resources\:
-    php\     PHP NTS x64 oficial (windows.php.net), somente as extensões usadas
-    python\  Python embeddable oficial (python.org) — usado só pelo serviço de impressão
+    php\     PHP NTS x64 oficial (windows.php.net), somente as extensões usadas,
+             mais vcruntime140.dll e vcruntime140_1.dll (runtime VC++ exigido pelo PHP)
+
+  O PHP (VS17) precisa do runtime do Visual C++. Para não exigir o VC++ Redistributable instalado,
+  as duas DLLs são extraídas do pacote embeddable oficial do Python (python.org), que as redistribui.
+  Nenhum outro arquivo do Python é copiado: o aplicativo não usa Python.
 
   Integridade:
     - PHP: SHA-256 publicado em releases.json do php.net (HTTPS).
-    - Python: SHA-256 fixado abaixo (registrado na primeira obtenção do arquivo oficial).
+    - Python embeddable: SHA-256 fixado abaixo; as DLLs extraídas precisam ter assinatura
+      Authenticode válida da Microsoft.
   Execute novamente para atualizar; o download é ignorado se o arquivo já existir com o hash correto.
 #>
 param(
@@ -76,35 +81,36 @@ Remove-Item $tmp -Recurse -Force
 $phpVersion = $rel.$PhpBranch.version
 Write-Host "  PHP $phpVersion pronto em $phpDir"
 
-# ── Python embeddable ────────────────────────────────────────────────
-Write-Host "Python $PythonVersion (embeddable x64)"
+# ── Runtime VC++ (do Python embeddable oficial) ─────────────────────
+Write-Host "Runtime VC++ (de python-$PythonVersion-embed-amd64.zip)"
 $pyZip = Join-Path $cache "python-$PythonVersion-embed-amd64.zip"
 $sha = if ($PythonSha256) { $PythonSha256 } elseif ($KnownPythonHashes[$PythonVersion] -notlike 'PREENCHER*') { $KnownPythonHashes[$PythonVersion] } else { '' }
 Get-Verified "https://www.python.org/ftp/python/$PythonVersion/python-$PythonVersion-embed-amd64.zip" $pyZip $sha
-$pyDir = Join-Path $resources 'python'
-if (Test-Path $pyDir) { Remove-Item $pyDir -Recurse -Force }
-Expand-Archive $pyZip $pyDir
-$sig = Get-AuthenticodeSignature (Join-Path $pyDir 'python.exe')
-if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Python Software Foundation') {
-    throw "Assinatura Authenticode inesperada em python.exe: $($sig.Status) $($sig.SignerCertificate.Subject)"
-}
-Write-Host "  Python pronto em $pyDir (assinado por Python Software Foundation)"
-
-# PHP (vs17) precisa do runtime VC++; o Python embeddable já traz as DLLs redistribuíveis.
+$pyTmp = Join-Path $cache 'py_extract'
+if (Test-Path $pyTmp) { Remove-Item $pyTmp -Recurse -Force }
+Expand-Archive $pyZip $pyTmp
+# Pasta antiga da ponte de impressão do LaundryProduction (não deve ir para o pacote)
+$oldPy = Join-Path $resources 'python'
+if (Test-Path $oldPy) { Remove-Item $oldPy -Recurse -Force }
 foreach ($dll in 'vcruntime140.dll', 'vcruntime140_1.dll') {
-    $src = Join-Path $pyDir $dll
-    if (Test-Path $src) { Copy-Item $src $phpDir -Force }
+    $src = Join-Path $pyTmp $dll
+    if (-not (Test-Path $src)) { throw "$dll ausente no pacote do Python" }
+    $sig = Get-AuthenticodeSignature $src
+    if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Microsoft Corporation') {
+        throw "Assinatura Authenticode inesperada em ${dll}: $($sig.Status) $($sig.SignerCertificate.Subject)"
+    }
+    Copy-Item $src $phpDir -Force
 }
+Remove-Item $pyTmp -Recurse -Force
+Write-Host "  vcruntime140.dll e vcruntime140_1.dll (assinadas pela Microsoft) copiadas para $phpDir"
 
 # Manifesto de versões (incluído no pacote)
 @{
     php    = @{ version = $phpVersion; file = $info.path; sha256 = $info.sha256 }
-    python = @{ version = $PythonVersion; sha256 = (Get-FileHash $pyZip -Algorithm SHA256).Hash }
+    vcruntime = @{ origem = "python-$PythonVersion-embed-amd64.zip"; sha256 = (Get-FileHash $pyZip -Algorithm SHA256).Hash }
     generated_at = (Get-Date).ToString('s')
 } | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 (Join-Path $resources 'runtimes.json')
 
 & (Join-Path $phpDir 'php.exe') -n -d "extension_dir=$phpDir\ext" -d extension=pdo_sqlite -d extension=mbstring -d extension=pdo_mysql -d extension=ffi -r "echo 'Verificacao PHP: ', PHP_VERSION, ' sqlite=', extension_loaded('pdo_sqlite') ? 'ok':'FALTA', ' mysql=', extension_loaded('pdo_mysql') ? 'ok':'FALTA', ' ffi=', extension_loaded('ffi') ? 'ok':'FALTA', PHP_EOL;"
 if ($LASTEXITCODE -ne 0) { throw 'O PHP empacotado não executou.' }
-& (Join-Path $pyDir 'python.exe') -I -c "import ctypes, http.server, json; print('Verificacao Python: ok')"
-if ($LASTEXITCODE -ne 0) { throw 'O Python empacotado não executou.' }
 Write-Host 'Runtimes prontos.'
