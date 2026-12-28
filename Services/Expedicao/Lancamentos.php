@@ -39,11 +39,11 @@ final class Lancamentos
 
     /**
      * A planta escolhida vale se estiver ativa na cópia local. Antes do primeiro recebimento
-     * (nenhuma planta na cópia) a escolha do TI é mantida.
+     * a escolha do TI é mantida (ainda não há lista para conferir).
      */
     private function plantaValida(int $id): bool
     {
-        if ((int) $this->db->query('SELECT COUNT(*) FROM planta')->fetchColumn() === 0) return true;
+        if ((new SyncState($this->db))->get('last_pull_at') === null) return true;
         $st = $this->db->prepare('SELECT 1 FROM planta WHERE id = ? AND ativo = 1');
         $st->execute([$id]);
         return (bool) $st->fetchColumn();
