@@ -125,6 +125,17 @@ button:disabled { cursor: default; }
 .nk-ok:active:not(:disabled) { background: var(--teal-d); }
 .nk-ok:disabled { background: #D1D5DB; border-color: #D1D5DB; color: #6B7280; }
 
+/* Sair: só no passo 1, discreto (branco com borda cinza), também com a tela bloqueada. */
+.btn-sair {
+  position: absolute; top: 6px; right: 28px; z-index: 5;
+  height: 64px; min-width: 64px; padding: 0 22px 0 18px;
+  border-radius: 16px; border: 2px solid var(--border); background: var(--surface);
+  font-size: 22px; font-weight: 700; color: var(--text-secondary);
+  display: inline-flex; align-items: center; gap: 10px;
+}
+.btn-sair svg { width: 26px; height: 26px; }
+.btn-sair:active { background: var(--field-bg); }
+
 /* Aviso que substitui o teclado (falta configurar / sem rotas) */
 .bloqueio {
   padding: 40px 32px; text-align: center;
@@ -384,6 +395,7 @@ button:disabled { cursor: default; }
 .confirm-icon svg { width: 44px; height: 44px; }
 .confirm-icon.info { background: var(--ok-bg); }
 .confirm-icon.perigo { background: var(--red-light); }
+.confirm-icon.sair { background: #F3F4F6; }
 .confirm-title { font-size: 32px; font-weight: 700; line-height: 1.25; }
 .confirm-msg { font-size: 22px; color: var(--text-secondary); line-height: 1.45; }
 .confirm-actions { display: flex; gap: 14px; margin-top: 10px; width: 100%; }

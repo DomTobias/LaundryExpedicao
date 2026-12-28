@@ -16,7 +16,7 @@
 //                              m-aguardando_primeira_carga, m-sem_planta, m-escolher_planta, m-operador,
 //                              m-sem_programacao, m-sem_rota_hoje
 //  /home?demo=conflito         últimos lançamentos com conflito e erro
-//  Abrir direto num passo: &passo=2|3|4 &peso=120,5 &rota=<chave> &modal=pergunta|ja|desfazer
+//  Abrir direto num passo: &passo=2|3|4 &peso=120,5 &rota=<chave> &modal=pergunta|ja|desfazer|sair
 // ════════════════════════════════════════════════════════════════
 (function () {
   'use strict';
@@ -150,6 +150,7 @@
     const m = q.get('modal');
     if (m === 'pergunta') window.LE.pergunta('2.500 kg. Está certo?', 'Confira o peso na balança.', [{ t: 'Não, corrigir', c: 'btn-confirm-stay' }, { t: 'Sim', c: 'btn-confirm-ok' }]);
     if (m === 'ja') window.LE.pergunta('HEMOCENTRO já foi lançado hoje:', '45 kg às 14:20.', [{ t: 'Entendi', c: 'btn-confirm-ok' }], 'info');
+    if (m === 'sair') document.getElementById('btnSair').click();
     if (m === 'desfazer') window.LE.pergunta('Desfazer este lançamento?', 'HP. SÃO MATEUS, 120,5 kg.', [{ t: 'Não', c: 'btn-confirm-stay' }, { t: 'Sim, desfazer', c: 'btn-confirm-leave' }], 'perigo');
   });
 })();

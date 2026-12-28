@@ -18,6 +18,9 @@ $v = (string) @filemtime(__DIR__ . '/expedicao.js');
   <!-- ═══════════ PASSO 1 — PESO ═══════════ -->
   <section class="passo ativo" id="passo1" aria-labelledby="t1">
     <h1 class="titulo" id="t1">Qual é o peso?</h1>
+    <button class="btn-sair" id="btnSair" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>Sair
+    </button>
     <div class="p1-grid">
       <div class="outer-card teclado-card" id="teclado" hidden>
         <div class="np-display" aria-live="polite">

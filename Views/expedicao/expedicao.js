@@ -33,6 +33,8 @@
   let gravando = false;         // bloqueia toque duplo no cliente
   let lancamento = null;        // último salvo (passo 4)
   let modalAberto = false;
+  let modalOpcoes = {};         // { teclaNao: true } → Enter e Esc escolhem o primeiro botão ("Não")
+  let saindo = false;
 
   // ── API ───────────────────────────────────────────────────────
   async function api(path, body) {
@@ -390,9 +392,12 @@
     alerta: '<svg viewBox="0 0 24 24" fill="none" stroke="#B45309" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
     info:   '<svg viewBox="0 0 24 24" fill="none" stroke="#15803D" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
     perigo: '<svg viewBox="0 0 24 24" fill="none" stroke="#DC2626" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>',
+    sair:   '<svg viewBox="0 0 24 24" fill="none" stroke="#4B5563" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>',
   };
 
-  function pergunta(titulo, texto, botoes, icone = 'alerta') {
+  // Botão com manter: true não fecha o modal ao tocar (a função recebe o botão, ex.: "Saindo…").
+  function pergunta(titulo, texto, botoes, icone = 'alerta', opcoes = {}) {
+    modalOpcoes = opcoes;
     const ov = $('modal');
     $('modalIcone').className = 'confirm-icon ' + icone;
     $('modalIcone').innerHTML = ICONES[icone] || ICONES.alerta;
@@ -407,6 +412,7 @@
       el.addEventListener('click', () => {
         if (el.disabled) return;
         acoes.querySelectorAll('button').forEach(x => { x.disabled = true; });
+        if (b.manter) { if (b.f) b.f(el); return; }
         fecharModal();
         if (b.f) b.f();
       });
@@ -414,11 +420,11 @@
     });
     ov.classList.add('open');
     modalAberto = true;
-    const principal = acoes.querySelector('[data-principal="1"]');
+    const principal = opcoes.teclaNao ? acoes.querySelector('button') : acoes.querySelector('[data-principal="1"]');
     if (principal) principal.focus();
   }
   function aviso(titulo, texto, botao) { pergunta(titulo, texto, [{ t: botao, c: 'btn-confirm-ok' }]); }
-  function fecharModal() { $('modal').classList.remove('open'); modalAberto = false; reiniciarOcioso(); }
+  function fecharModal() { $('modal').classList.remove('open'); modalAberto = false; modalOpcoes = {}; reiniciarOcioso(); }
 
   // ═════════════════════════════════════════════════════════════
   //  Atualização periódica
@@ -488,7 +494,7 @@
       if (e.key === 'Enter' || e.key === 'Escape') {
         e.preventDefault();
         const btns = $('modalAcoes').querySelectorAll('button');
-        const alvo = e.key === 'Enter' ? btns[btns.length - 1] : btns[0];
+        const alvo = e.key === 'Enter' && !modalOpcoes.teclaNao ? btns[btns.length - 1] : btns[0];
         if (alvo) alvo.click();
       }
       return;
@@ -527,6 +533,37 @@
   $('btnDesfazerSalvo').addEventListener('click', () => {
     if (lancamento) desfazer(lancamento.uuid, lancamento.cliente, lancamento.peso_kg);
   });
+
+  // ── Sair (só no passo 1) ─────────────────────────────────────
+  async function sair() {
+    if (modalAberto || saindo) return;
+    await atualizarEstado();   // contagem de não enviados o mais atual possível
+    if (modalAberto || passo !== 1) return;
+    const n = estado?.nao_enviados || 0;
+    const texto = !n ? ''
+      : n === 1 ? '1 lançamento ainda não foi enviado. Ele está salvo e será enviado quando o aplicativo abrir de novo.'
+      : `${n} lançamentos ainda não foram enviados. Eles estão salvos e serão enviados quando o aplicativo abrir de novo.`;
+    pergunta('Sair do aplicativo?', texto, [
+      { t: 'Não', c: 'btn-confirm-stay' },
+      { t: 'Sim, sair', c: 'btn-confirm-ok', manter: true, f: async el => {
+        const tauri = window.__TAURI__ && window.__TAURI__.core;
+        if (!tauri) {
+          fecharModal();
+          return aviso('Aqui é o navegador.', 'Para sair, feche esta janela do navegador.', 'Entendi');
+        }
+        saindo = true;
+        el.textContent = 'Saindo…';
+        try {
+          await tauri.invoke('exit_app');
+        } catch {
+          saindo = false;
+          fecharModal();
+          aviso('Não consegui fechar.', 'Toque em Sair de novo. Se continuar, chame o TI.', 'Entendi');
+        }
+      } },
+    ], 'sair', { teclaNao: true });
+  }
+  $('btnSair').addEventListener('click', sair);
 
   // Engrenagem: só abre segurando 3 segundos (acesso do TI).
   (function () {
