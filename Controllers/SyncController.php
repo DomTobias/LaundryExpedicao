@@ -47,12 +47,16 @@ class SyncController
             default       => $s['mysql_status'] ?? 'unknown',
         };
         if ($state === 'connected' && ($s['syncing'] ?? '0') === '1') $state = 'syncing';
+        // Vencidos = já passaram do prazo do Desfazer e esperam envio (ou estão sendo enviados).
+        $due = (int) $this->db->query("SELECT COUNT(*) FROM sync_queue WHERE status = 'sending'
+                                        OR (status = 'pending' AND next_attempt_at <= strftime('%Y-%m-%d %H:%M:%f','now'))")->fetchColumn();
 
         $this->json([
             'success'      => true,
-            'state'        => $state,                  // connected | syncing | disconnected | not_configured | worker_down | unknown
+            'state'        => $state,                  // connected | syncing | disconnected | error | schema_missing | not_configured | worker_down | unknown
             'connected'    => in_array($state, ['connected', 'syncing'], true),
-            'pending'      => (int) ($counts['pending'] ?? 0),
+            'pending'      => (int) ($counts['pending'] ?? 0) + (int) ($counts['sending'] ?? 0),
+            'due'          => $due,
             'errors'       => (int) ($counts['error'] ?? 0),
             'conflicts'    => $conflicts,
             'last_sync'    => $s['last_sync_at'] ?? null,
@@ -61,16 +65,14 @@ class SyncController
             'last_check'   => $s['mysql_checked_at'] ?? null,
             'last_error'   => $s['last_error'] ?? null,
             'last_error_at'=> $s['last_error_at'] ?? null,
-            'queue_errors' => $this->db->query("SELECT tabela, operacao, attempts, last_error FROM sync_queue
-                                                WHERE status = 'error' ORDER BY id DESC LIMIT 5")->fetchAll(),
         ]);
     }
 
-    // POST /api/sync/retry — reativa itens com erro e pede ciclo imediato ao serviço
+    // POST /api/sync/retry — reativa itens com erro e pede ciclo imediato ao serviço.
+    // Nunca adianta um lançamento que ainda está no prazo do Desfazer (created_at + undo_seconds).
     public function retry(): void {
-        $n = $this->db->exec("UPDATE sync_queue SET status = 'pending', attempts = 0,
-                              next_attempt_at = strftime('%Y-%m-%d %H:%M:%f','now') WHERE status = 'error'");
-        $this->db->exec("UPDATE sync_queue SET next_attempt_at = strftime('%Y-%m-%d %H:%M:%f','now') WHERE status = 'pending'");
+        require_once __DIR__ . '/../Services/Sync/ExpedicaoSync.php';
+        $n = ExpedicaoSync::reativar($this->db, (int) AppConfig::get()['sync']['undo_seconds']);
         (new SyncState($this->db))->set('force_sync', '1');
         $this->json(['success' => true, 'message' => 'Sincronização solicitada.', 'reactivated' => $n]);
     }

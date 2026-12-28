@@ -113,6 +113,22 @@ if ($request === '/api/app/health') {
     exit;
 }
 
+if (str_starts_with($request, '/api/expedicao/')) {
+    require_once __DIR__ . '/Controllers/ExpedicaoController.php';
+    $ctrl = new ExpedicaoController();
+    $action = explode('/', trim($request, '/'))[2] ?? '';
+    match (true) {
+        $method === 'GET'  && $action === 'estado'      => $ctrl->estado(),
+        $method === 'POST' && $action === 'lancar'      => $ctrl->lancar(),
+        $method === 'POST' && $action === 'desfazer'    => $ctrl->desfazer(),
+        $method === 'GET'  && $action === 'config'      => $ctrl->getConfig(),
+        $method === 'POST' && $action === 'config'      => $ctrl->saveConfig(),
+        $method === 'GET'  && $action === 'diagnostico' => $ctrl->diagnostico(),
+        default => $ctrl->notFound(),
+    };
+    exit;
+}
+
 if (str_starts_with($request, '/api/sync')) {
     require_once __DIR__ . '/Controllers/SyncController.php';
     $ctrl = new SyncController();

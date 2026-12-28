@@ -73,8 +73,8 @@ button:disabled { cursor: default; }
 /* ══════════════════════════════════════════════════════════════
    PASSO 1 — PESO
    ══════════════════════════════════════════════════════════════ */
-#passo1 { padding-bottom: 12px; }
-#passo1 .titulo { margin-bottom: 12px; }
+#passo1 { padding-top: 10px; padding-bottom: 10px; }
+#passo1 .titulo { margin-bottom: 8px; }
 .p1-grid {
   flex: 1; min-height: 0;
   display: grid; grid-template-columns: minmax(0, 430px) minmax(0, 1fr);
@@ -82,7 +82,7 @@ button:disabled { cursor: default; }
   max-width: 1160px; width: 100%; margin: 0 auto;
 }
 
-.teclado-card { padding: 14px; align-self: start; }
+.teclado-card { padding: 12px; align-self: start; }
 
 /* Visor (add_pesagem.css .np-display) */
 .np-display {

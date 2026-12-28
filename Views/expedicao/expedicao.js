@@ -393,7 +393,7 @@
   };
   function estadoConexao(s) {
     if (!s || !s.success) return 'ti';
-    if (['not_configured', 'worker_down', 'schema_missing'].includes(s.state) || (s.errors || 0) > 0) return 'ti';
+    if (['not_configured', 'worker_down', 'schema_missing', 'error'].includes(s.state) || (s.errors || 0) > 0) return 'ti';
     if (s.state === 'disconnected') return 'offline';
     if (s.state === 'syncing' || (s.due || 0) > 0) return 'enviando';
     if (s.state === 'connected') return 'ok';

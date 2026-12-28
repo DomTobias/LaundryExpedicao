@@ -11,11 +11,13 @@
  * - Grava estado em sync_state (lido pela interface).
  * - Lock exclusivo impede duas instâncias.
  *
- * Envio e recebimento: Services/Sync/ExpedicaoSync.php (etapa 4).
+ * - Recebe plantas, operadores, programação e situação do dia a cada sync.pull_seconds
+ *   e envia os lançamentos vencidos, um por vez (Services/Sync/ExpedicaoSync.php).
  */
 require_once __DIR__ . '/../../Config/database.php';
 require_once __DIR__ . '/SyncState.php';
 require_once __DIR__ . '/CentralDb.php';
+require_once __DIR__ . '/ExpedicaoSync.php';
 
 AppConfig::bootTimezone();
 ini_set('display_errors', 'stderr');
@@ -32,11 +34,14 @@ if (!flock($lock, LOCK_EX | LOCK_NB)) {
 $local = Database::getConnection();
 $state = new SyncState($local);
 $state->setMany(['worker_pid' => getmypid(), 'worker_started_at' => date('Y-m-d H:i:s'), 'syncing' => '0']);
+// O que ficou "enviando" numa queda volta para a fila (o op_uuid no central evita duplicar).
+$recuperados = ExpedicaoSync::recuperarEnviando($local);
+if ($recuperados) AppConfig::log('sync.log', "$recuperados lançamento(s) interrompido(s) voltaram para a fila.");
 AppConfig::log('sync.log', 'Serviço de sincronização iniciado (pid ' . getmypid() . ')');
 
 $my = null;
 $nextConnectAt = 0.0; $connectBackoff = 5;
-$lastHeartbeatWrite = 0.0; $lastPing = 0.0;
+$lastHeartbeatWrite = 0.0; $lastPing = 0.0; $lastPull = 0.0;
 $lastStatus = null;
 
 $setStatus = function (string $status, ?string $error = null) use ($state, &$lastStatus) {
@@ -84,14 +89,14 @@ while (true) {
                         $setStatus('schema_missing', CentralDb::MSG_SEM_TABELAS . ' (faltam: ' . implode(', ', $missing) . ').');
                     } else {
                         CentralDb::ensureSchema($my);
-                        $connectBackoff = 5; $lastPing = $now;
+                        $connectBackoff = 5; $lastPing = $now; $lastPull = 0.0;
                         $setStatus('connected');
                     }
                 } catch (Throwable $e) {
                     $my = null;
                     $nextConnectAt = $now + $connectBackoff;
                     $connectBackoff = min(60, $connectBackoff * 2);
-                    $setStatus('disconnected', $e->getMessage());
+                    $setStatus(CentralDb::isConnectionError($e) ? 'disconnected' : 'error', $e->getMessage());
                 }
             }
         } elseif ($now - $lastPing >= (int) $cfg['sync']['heartbeat_seconds']) {
@@ -99,14 +104,33 @@ while (true) {
             $lastPing = $now;
             $state->set('mysql_checked_at', date('Y-m-d H:i:s'));
         }
+
+        if ($my !== null) {
+            $sync  = new ExpedicaoSync($local, $my);
+            $force = $state->get('force_sync') === '1';
+            if ($force) $state->set('force_sync', '0');
+            if ($force || $lastPull === 0.0 || $now - $lastPull >= (int) $cfg['sync']['pull_seconds']) {
+                $sync->pull();
+                $lastPull = $now;
+            }
+            $due = (int) $local->query("SELECT COUNT(*) FROM sync_queue WHERE status = 'pending'
+                                          AND next_attempt_at <= strftime('%Y-%m-%d %H:%M:%f','now')")->fetchColumn();
+            if ($due > 0) {
+                $state->set('syncing', '1');
+                try { $sync->push(); } finally { $state->set('syncing', '0'); }
+                $state->set('last_sync_at', date('Y-m-d H:i:s'));
+            }
+            if ($lastStatus !== 'connected') $setStatus('connected');
+        }
     } catch (Throwable $e) {
         $my = null;
         $nextConnectAt = microtime(true) + $connectBackoff;
         if (CentralDb::isConnectionError($e)) {
             $setStatus('disconnected', $e->getMessage());
         } else {
-            $state->setMany(['last_error' => mb_substr(AppConfig::redact($e->getMessage()), 0, 500), 'last_error_at' => date('Y-m-d H:i:s')]);
-            AppConfig::log('sync.log', 'Erro na sincronização: ' . get_class($e) . ': ' . $e->getMessage());
+            // Ex.: permissão faltando no MySQL. Tenta de novo com espera crescente; a tela mostra "Chame o TI".
+            $connectBackoff = min(60, $connectBackoff * 2);
+            $setStatus('error', get_class($e) . ': ' . $e->getMessage());
         }
     }
 
