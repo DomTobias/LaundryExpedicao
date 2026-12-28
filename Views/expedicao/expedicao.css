@@ -174,6 +174,10 @@ button:disabled { cursor: default; }
 .rec .rec-nome { font-size: 22px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rec .rec-peso { font-family: 'JetBrains Mono', monospace; font-size: 22px; font-weight: 700; text-align: right; white-space: nowrap; }
 .rec .rec-hora { font-size: 18px; color: var(--text-secondary); }
+/* Conflito ou erro: âmbar, com "!" no lugar do ✓. */
+.rec.alerta { border-color: #FCD34D; background: #FFFBEB; }
+.rec.alerta .rec-ic { background: #FEF3C7; color: var(--warn); font-size: 22px; font-weight: 800; }
+.rec.alerta .rec-hora strong { color: #92400E; }
 .rec .btn-desfazer-rec { grid-column: 3; justify-self: end; }
 .rec-vazio { font-size: 20px; color: var(--text-secondary); padding: 8px 2px; }
 

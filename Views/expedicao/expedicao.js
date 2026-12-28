@@ -140,15 +140,19 @@
 
   function mostrarRecentes() {
     const lista = (estado?.recentes || []).slice(0, 3);
-    $('recentes').innerHTML = lista.length ? lista.map((r, i) => `
-      <li class="rec">
-        <span class="rec-ic" aria-hidden="true">✓</span>
+    $('recentes').innerHTML = lista.length ? lista.map((r, i) => {
+      const aviso = AVISO_ENVIO[r.status_envio];
+      return `
+      <li class="rec${aviso ? ' alerta' : ''}">
+        <span class="rec-ic" aria-hidden="true">${aviso ? '!' : '✓'}</span>
         <span class="rec-nome">${esc(r.cliente)}</span>
         <span class="rec-peso">${esc(fmtKg(r.peso_kg))} kg</span>
-        <span class="rec-hora">${esc(hora(r.data_hora))}</span>
+        <span class="rec-hora">${esc(hora(r.data_hora))}${aviso ? ` · <strong>${esc(aviso)}</strong>` : ''}</span>
         ${i === 0 && podeDesfazer(r) ? `<button class="btn-desfazer-rec" data-uuid="${esc(r.uuid)}">Desfazer</button>` : ''}
-      </li>`).join('') : '<li class="rec-vazio">Nenhum lançamento ainda.</li>';
+      </li>`; }).join('') : '<li class="rec-vazio">Nenhum lançamento ainda.</li>';
   }
+  // aguardando e enviado ficam com ✓; os outros não valeram (ou ainda não) e dizem por quê.
+  const AVISO_ENVIO = { conflito: 'Já lançado por outro. Não valeu.', erro: 'Chame o TI.' };
 
   // O servidor informa quantos segundos ainda restam para desfazer; contamos a partir da resposta.
   function podeDesfazer(r) {
