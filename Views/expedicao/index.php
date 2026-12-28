@@ -2,7 +2,8 @@
 // Dados de exemplo (?demo=…): só existem no desenvolvimento; o build remove demo.js do pacote.
 $demoFile = __DIR__ . '/demo.js';
 $demo = isset($_GET['demo']) && is_file($demoFile);
-$v = (string) @filemtime(__DIR__ . '/expedicao.js');
+$v   = (string) @filemtime(__DIR__ . '/expedicao.js');
+$vCss = (string) @filemtime(__DIR__ . '/expedicao.css');   // o CSS tem a própria versão: uma correção visual aparece logo após atualizar
 ?><!DOCTYPE html>
 <html lang="pt-BR">
 <head>
@@ -10,7 +11,7 @@ $v = (string) @filemtime(__DIR__ . '/expedicao.js');
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>LaundryExpedição</title>
   <link href="/Views/vendor/fonts/fonts.css" rel="stylesheet"/>
-  <link href="/Views/expedicao/expedicao.css?v=<?= htmlspecialchars($v) ?>" rel="stylesheet"/>
+  <link href="/Views/expedicao/expedicao.css?v=<?= htmlspecialchars($vCss) ?>" rel="stylesheet"/>
 </head>
 <body>
 <main class="app">
