@@ -196,6 +196,8 @@ button:disabled { cursor: default; }
 .grade {
   flex: 1; min-height: 0; overflow-y: auto;
   display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  /* max-content: com muitas rotas o grid não espreme as linhas abaixo do conteúdo (rola em vez de cortar). */
+  grid-auto-rows: max-content;
   gap: 14px; align-content: start;
   padding: 4px 4px 12px;
   scrollbar-width: thick;
@@ -254,6 +256,18 @@ button:disabled { cursor: default; }
 }
 .pi-card.cliente.pronto .seq { background: var(--ok); color: #fff; border-color: var(--ok); font-size: 32px; font-family: 'DM Sans', sans-serif; }
 .pi-card.cliente.gravando { opacity: .6; }
+
+/* Passos 2 e 3: o rodapé (indicador, engrenagem, contagem) fica abaixo da lista, nunca sobre ela. */
+#passo2, #passo3 { padding-bottom: 76px; }
+.mais-abaixo {
+  position: absolute; right: 92px; bottom: 16px; z-index: 40;
+  height: 48px; padding: 0 20px; border-radius: 999px;
+  background: var(--surface); border: 2px solid var(--teal); color: var(--teal-dd);
+  display: inline-flex; align-items: center; gap: 8px;
+  font-size: 20px; font-weight: 700; pointer-events: none;
+  box-shadow: 0 2px 8px rgba(0,0,0,.08);
+}
+.mais-abaixo svg { width: 22px; height: 22px; }
 
 .rodape-dica { font-size: 20px; color: var(--text-secondary); text-align: center; padding-top: 10px; }
 

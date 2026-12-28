@@ -299,6 +299,24 @@
     ], 'perigo');
   }
 
+  // ── "Mais abaixo": avisa quando a lista continua fora da tela ──
+  const MAIS = { rotas: 'maisRotas', clientes: 'maisClientes' };
+  function atualizarMais() {
+    for (const [grade, aviso] of Object.entries(MAIS)) {
+      const g = $(grade);
+      const resto = g.scrollHeight - g.scrollTop - g.clientHeight;
+      // Some quando a contagem de "Voltando ao início" aparece no mesmo rodapé.
+      $(aviso).hidden = !(resto > 4) || !$('contagem').hidden;
+    }
+  }
+  /** Redesenha uma lista sem mudar a posição da rolagem (atualização a cada 5 s). */
+  function redesenhar(grade, fn) {
+    const g = $(grade), topo = g.scrollTop;
+    fn();
+    g.scrollTop = topo;
+    atualizarMais();
+  }
+
   // ═════════════════════════════════════════════════════════════
   //  Navegação
   // ═════════════════════════════════════════════════════════════
@@ -313,6 +331,7 @@
     if (n === 1) { rotaSel = null; mostrarBloqueio(); mostrarRecentes(); }
     if (n === 2) { mostrarRotas(); $('rotas').scrollTop = 0; }
     if (n === 3) { $('faixaErro').hidden = true; mostrarClientes(); $('clientes').scrollTop = 0; }
+    atualizarMais();
     if (n === 4) mostrarSalvo();
     reiniciarOcioso();
   }
@@ -325,8 +344,10 @@
     const resta = Math.ceil((ociosoFim - Date.now()) / 1000);
     if (resta <= 0) { digitado = ''; irPara(1); return; }
     const c = $('contagem');
+    const antes = c.hidden;
     c.hidden = resta > CONTAGEM_SEG;
     if (!c.hidden) c.textContent = `Voltando ao início em ${resta}`;
+    if (antes !== c.hidden) atualizarMais();
   }, 250);
   ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(e =>
     document.addEventListener(e, reiniciarOcioso, { passive: true, capture: true }));
@@ -379,8 +400,8 @@
       (j.recentes || []).forEach(r => { r._expira = agora + (r.segundos_desfazer || 0) * 1000; });
       estado = j;
       if (passo === 1) { mostrarBloqueio(); mostrarRecentes(); }
-      else if (passo === 2 && !modalAberto) mostrarRotas();
-      else if (passo === 3 && !modalAberto && !gravando) mostrarClientes();
+      else if (passo === 2 && !modalAberto) redesenhar('rotas', mostrarRotas);
+      else if (passo === 3 && !modalAberto && !gravando) redesenhar('clientes', mostrarClientes);
     } catch { /* servidor local ocupado: tenta de novo no próximo ciclo */ }
   }
 
@@ -431,6 +452,9 @@
   });
 
   document.querySelectorAll('[data-voltar]').forEach(b => b.addEventListener('click', () => irPara(+b.dataset.voltar)));
+
+  ['rotas', 'clientes'].forEach(g => $(g).addEventListener('scroll', atualizarMais, { passive: true }));
+  window.addEventListener('resize', atualizarMais);
 
   $('rotas').addEventListener('click', e => {
     const b = e.target.closest('[data-rota]');

@@ -63,6 +63,7 @@ $v = (string) @filemtime(__DIR__ . '/expedicao.js');
       <div class="escolhas"><span class="chip peso" id="p2Peso"></span></div>
     </div>
     <div class="grade" id="rotas"></div>
+    <div class="mais-abaixo" id="maisRotas" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>Mais rotas abaixo</div>
   </section>
 
   <!-- ═══════════ PASSO 3 — CLIENTE ═══════════ -->
@@ -78,6 +79,7 @@ $v = (string) @filemtime(__DIR__ . '/expedicao.js');
     <div class="faixa-erro" id="faixaErro" role="alert" hidden>Não salvou. Toque de novo.</div>
     <div class="grade" id="clientes"></div>
     <p class="rodape-dica">Não achou o cliente? Volte e veja outra rota, ou chame o líder.</p>
+    <div class="mais-abaixo" id="maisClientes" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>Mais clientes abaixo</div>
   </section>
 
   <!-- ═══════════ PASSO 4 — SALVO ═══════════ -->

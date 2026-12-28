@@ -9,6 +9,7 @@
 //  /home?demo=semrota          nenhuma rota para hoje
 //  /home?demo=madrugada        00:00–05:59: rotas de ontem primeiro ("Saída de ontem")
 //  /home?demo=falha            o lançamento não salva ("Não salvou. Toque de novo.")
+//  /home?demo=17               17 rotas no dia (a primeira com 25 clientes): rolagem e cartões inteiros
 //  Abrir direto num passo: &passo=2|3|4 &peso=120,5 &rota=<chave> &modal=pergunta|ja|desfazer
 // ════════════════════════════════════════════════════════════════
 (function () {
@@ -46,6 +47,15 @@
     { chave: `${hoje}|1961066`, data_agenda: hoje, ontem: false, codigo: '1961066', nome: 'HP VGM N1', mostrar_codigo: true, saida: '23:30',
       clientes: [cli('HP. CRISTO REI', 1), cli('CL. VG SUL', 2)] },
   ];
+  if (cenario === '17') {
+    // 11 rotas a mais (17 no total) e 25 clientes na primeira, como num dia cheio de verdade.
+    const nomes = ['CL SUL T1', 'HP OESTE T1', 'CL LESTE T2', 'HP CPA T1', 'CL COXIPÓ T1', 'HP PORTO T2', 'CL BOA ESPERANÇA T1',
+                   'HP JARDIM ITÁLIA T1', 'CL TIJUCAL T2', 'HP RODOVIÁRIA N1', 'CL CENTRO-NORTE T3'];
+    nomes.forEach((n, i) => rotas.push({ chave: `${hoje}|19620${pad(i)}`, data_agenda: hoje, ontem: false, codigo: `19620${pad(i)}`, nome: n,
+      mostrar_codigo: false, saida: `${pad(16 + Math.floor(i / 2))}:${i % 2 ? '30' : '00'}`,
+      clientes: Array.from({ length: 3 + (i % 5) }, (_, k) => cli(`CLIENTE ${n} ${k + 1}`, k + 1, k === 0)) }));
+    for (let k = 9; k <= 25; k++) rotas[0].clientes.push(cli(`CL. EXTRA ${k} - UNIDADE DE ATENDIMENTO`, k));
+  }
   if (cenario === 'madrugada') {
     rotas.unshift({ chave: `${ontem}|1967055`, data_agenda: ontem, ontem: true, codigo: '1967055', nome: 'HP VGM N1', mostrar_codigo: false, saida: '23:00',
       clientes: [cli('HP. VÁRZEA GRANDE', 1, true, 140, '23:20'), cli('PRONTO-SOCORRO VG', 2), cli('CL. VG CENTRO', 3)] });
