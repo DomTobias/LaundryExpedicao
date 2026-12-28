@@ -77,6 +77,12 @@ para antes de `created_at + 60 s`.
 rotas de ontem com saída a partir das 18:00 (`Regras::ONTEM_SAIDA_DESDE`) que ainda têm pendente,
 com a etiqueta *Saída de ontem*; o lançamento grava `data_agenda` = dia da rota.
 
+**Rotas de amanhã:** aparecem depois das de hoje (*Saída de amanhã*). O lançamento é gravado na hora
+com `data_agenda` = amanhã e `next_attempt_at` = 00:00 local do dia da rota (`Regras::inicioDoDiaUtc`).
+`pushUm` nunca pega item com `data_agenda` futura e `reativar` não o adianta: o LaundryControl só
+gera agenda até hoje, e o envio na véspera viraria `erro`. O limite de um dia vem de
+`validarDados` do LaundryControl (data/hora a partir da véspera da agenda).
+
 ## Envio e recebimento (`ExpedicaoSync`)
 
 O genérico `SyncEngine` da base foi removido: as tabelas `exp_*` têm regras próprias.

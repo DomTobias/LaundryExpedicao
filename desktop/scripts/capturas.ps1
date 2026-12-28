@@ -2,10 +2,10 @@
   capturas.ps1 — gera as capturas das telas com os dados de exemplo (?demo=), em 1024x680, 1366x768 e 1920x1080.
 
   Pré-requisito: servidor de desenvolvimento rodando (dev.ps1 -Browser, ou php -S 127.0.0.1:8098 -t . router.php).
-  Uso: powershell -ExecutionPolicy Bypass -File desktop\scripts\capturas.ps1 [-Base http://127.0.0.1:8098]
+  Uso: powershell -ExecutionPolicy Bypass -File desktop\scripts\capturas.ps1 [-Base http://127.0.0.1:8098] [-Tamanhos 1024x680]
   Saída: docs\capturas\<tamanho>\<nome>.png
 #>
-param([string]$Base = 'http://127.0.0.1:8098')
+param([string]$Base = 'http://127.0.0.1:8098', [string[]]$Tamanhos = @('1024x680', '1366x768', '1920x1080'))
 $ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $browser = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Google\Chrome\Application\chrome.exe") |
@@ -35,11 +35,13 @@ $telas = [ordered]@{
     '20-sem-programacao'     = 'demo=m-sem_programacao'
     '21-sair'                = 'demo=1&peso=120,5&modal=sair'
     '22-conflito-erro'       = 'demo=conflito'
+    '23-rotas-amanha'        = 'demo=amanha&peso=120,5&passo=2'
 }
+$faltou = @()
 $perfil = Join-Path $env:TEMP "le-capturas-$PID"
 # O navegador escreve avisos no stderr: não é erro.
 $ErrorActionPreference = 'Continue'
-foreach ($tam in '1024x680', '1366x768', '1920x1080') {
+foreach ($tam in $Tamanhos) {
     $w, $h = $tam -split 'x'
     $dir = Join-Path $project "docs\capturas\$tam"
     New-Item -ItemType Directory -Force $dir | Out-Null
@@ -47,9 +49,13 @@ foreach ($tam in '1024x680', '1366x768', '1920x1080') {
         $out = Join-Path $dir "$nome.png"
         $url = "$Base/home?$($telas[$nome])"
         # Sem --hide-scrollbars: a barra de rolagem faz parte do que o operador vê.
-        & $browser --headless=new --disable-gpu --force-device-scale-factor=1 "--user-data-dir=$perfil" `
-            "--window-size=$w,$h" --virtual-time-budget=4000 "--screenshot=$out" $url 2>$null | Out-Null
+        # O Edge devolve o controle antes de gravar: -Wait espera também os processos filhos.
+        $inicio = Get-Date
+        Start-Process $browser -Wait -WindowStyle Hidden -ArgumentList '--headless=new', '--disable-gpu', '--force-device-scale-factor=1',
+            "`"--user-data-dir=$perfil`"", "--window-size=$w,$h", '--virtual-time-budget=4000', "`"--screenshot=$out`"", "`"$url`""
+        if (-not (Test-Path $out) -or (Get-Item $out).LastWriteTime -lt $inicio) { $faltou += "$tam/$nome"; Write-Host "$tam  $nome  NÃO GRAVOU" -ForegroundColor Red; continue }
         Write-Host "$tam  $nome"
     }
 }
 Remove-Item $perfil -Recurse -Force -ErrorAction SilentlyContinue
+if ($faltou) { Write-Host "Não gravadas: $($faltou -join ', ')" -ForegroundColor Red; exit 1 }

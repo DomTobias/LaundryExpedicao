@@ -74,7 +74,7 @@ Quando não há rotas para mostrar, a tela diz uma frase curta e, embaixo, um c�
 | `ESCOLHER-PLANTA` | Falta configurar. Chame o TI. | Duas ou mais plantas ativas sem escolha, ou a escolhida foi desativada | Escolher a planta em *Este computador* |
 | `OPERADOR` | Falta configurar. Chame o TI. | Operador não escolhido ou removido | Escolher o operador em *Este computador* |
 | `SEM-PROGRAMACAO` | As rotas ainda não foram importadas. Chame o líder. | A planta não tem programação ativa | Importar a planilha em LaundryControl → Expedição → Rotas |
-| `SEM-ROTA-HOJE` | Nenhuma rota para hoje. Chame o líder. | Há programação, mas não para este dia da semana | Conferir a planilha |
+| `SEM-ROTA-HOJE` | Nenhuma rota para hoje. Chame o líder. | Há programação, mas não para hoje nem para amanhã | Conferir a planilha |
 | `ESTADO-FALHOU` | Não consegui abrir as rotas. Chame o TI. | O servidor local do aplicativo não respondeu | Fechar e abrir o aplicativo; ver `logs\php-server.log` |
 
 ## Permissões do usuário MySQL
@@ -104,9 +104,16 @@ no LaundryControl. `GET_LOCK` (usado na geração da agenda) não exige permiss�
 
 ## Como funciona no dia a dia
 
-- **Rotas do dia** vêm da programação do LaundryControl (`exp_rota_programacao`), em ordem de
-  horário de saída. Rota completa fica verde com **Tudo pronto**. A rota usada por último tem a
-  borda mais grossa. O código da rota só aparece quando dois nomes se repetem.
+- **Peso:** o operador digita o **peso líquido**.
+- **Rotas** vêm da programação do LaundryControl (`exp_rota_programacao`): as de hoje e, depois, as
+  de amanhã (etiqueta *Saída de amanhã*), em ordem de horário de saída. O cartão mostra sempre o
+  código e o nome, como no SCANOUT. Rota completa fica verde com **Tudo pronto**. A rota usada por
+  último tem a borda mais grossa. As setas à direita rolam a lista.
+- **Rota de amanhã:** o lançamento é salvo na hora, mas só é enviado a partir das 00:00 do dia da
+  rota, com a data e a hora reais (o LaundryControl só tem agenda até hoje). O aplicativo precisa
+  estar aberto nesse dia. Até lá conta em *Aguardando envio* e outro computador não o vê.
+- **SCANOUT:** registrar o peso aqui não finaliza o documento no SCANOUT; as telas do peso e
+  *Salvo!* avisam isso.
 - **Clientes** em ordem de sequência; os já lançados vão para o fim, em verde, com peso e hora.
   Tocar num cliente pronto só mostra quando e quanto foi lançado.
 - **Um lançamento por cliente, por rota, por dia** (o peso é o total). Se dois computadores lançarem
@@ -117,7 +124,8 @@ no LaundryControl. `GET_LOCK` (usado na geração da agenda) não exige permiss�
 - **Tela parada** nos passos de rota ou cliente: volta ao peso em 60 segundos, com contagem nos últimos 10.
 - **Indicador de conexão:** *Tudo certo*, *Enviando…*, *Sem internet. Pode continuar trabalhando.*
   ou *Chame o TI* (erro, serviço parado ou falta configurar).
-- **Envio:** cada lançamento é enviado 60 segundos depois do toque (prazo do Desfazer), um por vez.
+- **Envio:** cada lançamento é enviado 60 segundos depois do toque (prazo do Desfazer), um por vez
+  (o de rota de amanhã espera o dia da rota).
   A programação e a situação do dia são recebidas a cada 30 segundos.
 - **Sem rotas na tela:** a frase e o código dizem o motivo (veja *Códigos na tela do operador*).
 - **Sair:** botão no canto superior direito da tela do peso. Lançamentos ainda não enviados ficam
@@ -158,8 +166,8 @@ powershell -ExecutionPolicy Bypass -File desktop\scripts\dev.ps1 -Browser   # s�
 ```
 
 Telas com **dados de exemplo** (sem banco): `http://127.0.0.1:8080/home?demo=1`
-(também `demo=offline`, `ti`, `config`, `semrota`, `madrugada`, `falha`). `demo.js` não vai para o pacote.
-Capturas: `desktop\scripts\capturas.ps1` (gera `docs\capturas\1024x680` e `1366x768`).
+(também `demo=offline`, `ti`, `config`, `semrota`, `madrugada`, `amanha`, `falha`). `demo.js` não vai para o pacote.
+Capturas: `desktop\scripts\capturas.ps1` (gera `docs\capturas\1024x680`, `1366x768` e `1920x1080`).
 
 ### Testes
 
