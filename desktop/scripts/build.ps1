@@ -128,3 +128,12 @@ for ($i = 1; $i -le 5; $i++) {
     catch { if ($i -eq 5) { throw }; Write-Host "  arquivo em uso, nova tentativa ($i)…"; Start-Sleep -Seconds 3 }
 }
 Write-Host "Portátil:   $zip" -ForegroundColor Green
+
+# Teste de som: cópia da portátil com uma rota de teste perto do limite (só para a bancada; não vai no instalador nem no zip)
+$tdir = Join-Path $dist 'Teste-de-som'
+if (Test-Path $tdir) { Remove-Item $tdir -Recurse -Force }
+Copy-Item $pdir $tdir -Recurse
+New-Item -ItemType Directory -Force (Join-Path $tdir 'app\tests\ui') | Out-Null
+Copy-Item (Join-Path $PSScriptRoot '..\..\tests\ui\semear-farol.php') (Join-Path $tdir 'app\tests\ui')
+Copy-Item (Join-Path $PSScriptRoot 'teste-som.cmd') (Join-Path $tdir 'Testar som.cmd')
+Write-Host "Teste de som: $tdir\Testar som.cmd" -ForegroundColor Green

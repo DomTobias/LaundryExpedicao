@@ -11,7 +11,8 @@
 //      por falha), o Windows encerra os filhos — nada fica órfão.
 //   5. Verificar a saúde do backend e então navegar a janela para a aplicação.
 //   6. Supervisionar os serviços e reiniciá-los se caírem.
-//   7. Encerrar os serviços ao fechar.
+//   7. Com duas telas, abrir o Farol da Expedição numa janela própria na segunda (a televisão).
+//   8. Encerrar os serviços ao fechar.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -27,10 +28,15 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Manager, Monitor, PhysicalPosition, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const APP_DIR_NAME: &str = "LaundryExpedicao";
+// Libera a sirene e a voz do Farol sem exigir um toque. A segunda opção repete o padrão do Tauri, que deixa de
+// valer quando se usa additional_browser_args. As duas janelas precisam das MESMAS opções (mesmo perfil do WebView2).
+const BROWSER_ARGS: &str = "--autoplay-policy=no-user-gesture-required --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection";
+/// Existe na pasta de dados quando o TI trocou as telas (pesagem na segunda, Farol na principal).
+const TELAS_TROCADAS: &str = "telas-trocadas";
 
 // ─────────────────────────────────────────────────────────────────────
 //  Log do launcher
@@ -403,6 +409,97 @@ fn exit_app(app: AppHandle) {
     app.exit(0);
 }
 
+/// Botão "Farol" da pesagem: true se o Farol está na segunda tela; false = só há uma tela (a página abre o Farol nela).
+#[tauri::command]
+fn abrir_farol(app: AppHandle) -> bool {
+    match app.get_webview_window("farol") {
+        Some(w) => w.show().is_ok(),
+        None => false,
+    }
+}
+
+/// Configurações: troca qual tela fica com a pesagem e qual fica com o Farol. false = só há uma tela.
+#[tauri::command]
+fn trocar_telas(app: AppHandle, services: tauri::State<'_, Arc<Services>>) -> bool {
+    if app.available_monitors().map(|m| m.len()).unwrap_or(0) < 2 {
+        return false;
+    }
+    let f = services.data_dir.join(TELAS_TROCADAS);
+    if f.exists() { fs::remove_file(&f).is_ok() } else { fs::write(&f, "1").is_ok() }
+}
+
+// ─────────────────────────────────────────────────────────────────────
+//  Duas telas: pesagem numa, Farol na outra
+// ─────────────────────────────────────────────────────────────────────
+/// (tela da pesagem, tela do Farol). A pesagem fica na principal do Windows, a não ser que o TI tenha trocado.
+fn telas(app: &AppHandle, trocadas: bool) -> (Option<Monitor>, Option<Monitor>) {
+    let todas = app.available_monitors().unwrap_or_default();
+    let principal = app.primary_monitor().ok().flatten().or_else(|| todas.first().cloned());
+    let outra = todas.into_iter().find(|m| principal.as_ref().map(|p| p.position() != m.position()).unwrap_or(true));
+    if trocadas && outra.is_some() { (outra, principal) } else { (principal, outra) }
+}
+
+fn tela_cheia_em(w: &WebviewWindow, m: &Monitor) {
+    let p = m.position();
+    let _ = w.set_fullscreen(false);
+    let _ = w.set_position(PhysicalPosition::new(p.x + 40, p.y + 40));
+    let _ = w.set_fullscreen(true);
+}
+
+/// Chamado a cada 2 s. Só mexe nas janelas quando as telas mudam (TV ligada, desligada, outra resolução, troca) ou se o Farol foi fechado.
+fn ajustar_telas(app: &AppHandle, services: &Arc<Services>, vista: &mut String) {
+    let (pesagem, tv) = telas(app, services.data_dir.join(TELAS_TROCADAS).exists());
+    let desc = |m: &Option<Monitor>| m.as_ref().map(|m| format!("{}x{} em {},{}", m.size().width, m.size().height, m.position().x, m.position().y)).unwrap_or_else(|| "nenhuma".into());
+    let agora = format!("pesagem {} | Farol {}", desc(&pesagem), desc(&tv));
+    let mudou = agora != *vista;
+    let aberta = app.get_webview_window("farol");
+    if !mudou && (tv.is_none() || aberta.is_some()) {
+        return;
+    }
+    if mudou {
+        log_line(&services.logs, &format!("Telas: {agora}"));
+        *vista = agora;
+        // Fecha antes de tudo: sem a TV, o Windows joga a janela do Farol por cima da pesagem.
+        if let Some(w) = aberta {
+            let _ = w.destroy();
+            for _ in 0..40 {
+                if app.get_webview_window("farol").is_none() { break; }
+                thread::sleep(Duration::from_millis(50));
+            }
+        }
+        if let (Some(w), Some(m)) = (app.get_webview_window("main"), &pesagem) {
+            let ja_esta = w.current_monitor().ok().flatten().map(|a| a.position() == m.position()).unwrap_or(false);
+            if !ja_esta || tv.is_none() {
+                tela_cheia_em(&w, m);
+            }
+        }
+    }
+    let Some(tv) = tv else { return };
+    let port = *services.web_port.lock().unwrap();
+    let Ok(url) = format!("http://127.0.0.1:{port}/farol?tv=1&le_token={}", services.ui_token).parse::<Url>() else { return };
+    let nav = services.clone();
+    let criada = WebviewWindowBuilder::new(app, "farol", WebviewUrl::External(url))
+        .title("Farol da Expedição")
+        .inner_size(1024.0, 680.0)
+        .visible(false)
+        .focused(false)
+        .skip_taskbar(true)
+        .additional_browser_args(BROWSER_ARGS)
+        .on_navigation(move |u| is_allowed_nav(u, &nav))
+        .build();
+    match criada {
+        Ok(w) => {
+            tela_cheia_em(&w, &tv);
+            let _ = w.show();
+            // O teclado continua na pesagem.
+            if let Some(m) = app.get_webview_window("main") {
+                let _ = m.set_focus();
+            }
+        }
+        Err(e) => log_line(&services.logs, &format!("Não abriu o Farol na segunda tela: {e}")),
+    }
+}
+
 // ─────────────────────────────────────────────────────────────────────
 //  Inicialização
 // ─────────────────────────────────────────────────────────────────────
@@ -464,7 +561,9 @@ fn boot(app: AppHandle, services: Arc<Services>) {
     // Supervisão
     let sup = services.clone();
     thread::spawn(move || {
+        let mut telas_vistas = String::new();
         while !sup.shutting_down.load(Ordering::SeqCst) {
+            ajustar_telas(&app, &sup, &mut telas_vistas);
             thread::sleep(Duration::from_secs(2));
             sup.supervise(&app);
         }
@@ -485,7 +584,7 @@ fn main() {
                 let _ = w.set_focus();
             }
         }))
-        .invoke_handler(tauri::generate_handler![exit_app])
+        .invoke_handler(tauri::generate_handler![exit_app, abrir_farol, trocar_telas])
         .setup(move |app| {
             let res_dir = normal_path(
                 std::env::var("LE_RES_DIR")
@@ -516,9 +615,7 @@ fn main() {
                 .inner_size(1366.0, 820.0)
                 .min_inner_size(1024.0, 680.0)
                 .fullscreen(true)
-                // Libera a sirene e a voz do Farol sem exigir um toque. A segunda opção repete o padrão do Tauri,
-                // que deixa de valer quando este método é usado.
-                .additional_browser_args("--autoplay-policy=no-user-gesture-required --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection")
+                .additional_browser_args(BROWSER_ARGS)
                 .on_navigation(move |u| is_allowed_nav(u, &nav))
                 .build()?;
 

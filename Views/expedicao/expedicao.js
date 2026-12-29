@@ -578,11 +578,21 @@
   // Os avisos (sirene e voz) tocam também aqui, sem nada por cima da pesagem:
   // só o botão Farol muda (quantos atrasados; durante um aviso, "Parar som").
   let avisoTocando = false;
-  $('btnFarol').addEventListener('click', () => { if (avisoTocando) window.LEAlarme.parar(); else location.href = '/farol'; });
+  $('btnFarol').addEventListener('click', () => { if (avisoTocando) window.LEAlarme.parar(); else abrirFarol(); });
+  // Com duas telas, o Farol já está na televisão e a pesagem não sai daqui; com uma só, abre nesta.
+  let naTv = 0;
+  async function abrirFarol() {
+    let tv = false;
+    try { tv = await window.__TAURI__?.core?.invoke('abrir_farol'); } catch { /* fora do aplicativo */ }
+    if (!tv) { location.href = '/farol'; return; }
+    clearTimeout(naTv);
+    $('btnFarolTexto').textContent = 'Está na TV';
+    naTv = setTimeout(() => { naTv = 0; if (!avisoTocando) $('btnFarolTexto').textContent = 'Farol'; }, 2500);
+  }
   window.LEAlarme?.iniciar('pesagem', a => {
     avisoTocando = !!a.tocando;
     $('btnFarol').classList.toggle('tocando', avisoTocando);
-    $('btnFarolTexto').textContent = avisoTocando ? 'Parar som' : 'Farol';
+    $('btnFarolTexto').textContent = avisoTocando ? 'Parar som' : naTv ? 'Está na TV' : 'Farol';
     $('btnFarolN').textContent = a.atrasados;
     $('btnFarolN').hidden = avisoTocando || !a.atrasados;
   });

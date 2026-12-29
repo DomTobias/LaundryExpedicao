@@ -158,6 +158,13 @@
     carregarBackups();
   });
 
+  // ── Televisão do Farol ─────────────────────────────────────
+  $('btnTrocarTelas').addEventListener('click', async () => {
+    let ok = false;
+    try { ok = await window.__TAURI__?.core?.invoke('trocar_telas'); } catch { /* fora do aplicativo */ }
+    msg('msgTelas', ok ? 'Trocando as telas…' : 'Só encontrei uma tela. Ligue a TV e, no Windows, aperte Win + P e escolha Estender.', ok ? 'ok' : 'alerta');
+  });
+
   // ── Avisos sonoros do Farol ────────────────────────────────
   let testeFala = [], silenciado = false;
   const formAv = () => ({ som: $('avSom').checked, voz: $('avVoz').checked, na_pesagem: $('avPesagem').checked,
@@ -191,6 +198,7 @@
   $('btnSalvarAv').addEventListener('click', async () => {
     const j = await post('/api/farol/audio', formAv());
     msg('msgAv', j.message, j.success ? 'ok' : 'erro');
+    if (j.success) LEAlarme.mudou();
   });
   $('btnTesteSirene').addEventListener('click', async () => {
     msg('msgAv', 'Tocando a sirene…', 'ok');

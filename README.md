@@ -152,6 +152,17 @@ Abre pelo botão **Farol** da tela de peso (o número vermelho é a quantidade d
 As regras são as do LaundryControl (`limite_em` da agenda). O Farol só lê: não grava nada no MySQL. Corrigir ou cancelar
 expedição, importar rotas e configurar a planta continuam no LaundryControl.
 
+### Televisão (duas telas)
+
+Ligue a TV e, no Windows, aperte **Win + P → Estender**. O aplicativo abre sozinho a pesagem na tela principal e o Farol, em
+Modo TV, na outra; a lista passa sozinha. Se a TV for desligada, o Farol volta quando ela ligar. Se abrirem ao contrário:
+Configurações → *Televisão do Farol* → **Trocar as telas**. Com uma tela só, o botão **Farol** abre o painel nela.
+
+Com a TV ligada, só a janela dela toca os avisos; **Parar som** na pesagem também a cala. O som sai no dispositivo de saída
+padrão do Windows: para sair na TV, escolha a TV no ícone de volume da barra de tarefas.
+
+Para ouvir sem mexer em dados reais: `desktop\dist\Teste-de-som\Testar som.cmd` (gerado pelo build) abre com uma rota de teste.
+
 ### Sirene e voz
 
 Cada rota gera um aviso quando fica perto do limite, atrasa ou segue pendente no fim do expediente: sirene, pausa, voz

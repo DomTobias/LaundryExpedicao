@@ -70,6 +70,13 @@ $v = fn(string $f) => @filemtime(__DIR__ . '/' . $f) ?: 0;
       <div class="msg" id="msgDb"></div>
     </section>
 
+    <section class="cartao">
+      <h2>Televisão do Farol</h2>
+      <p class="sub">Com duas telas ligadas em modo Estender, a pesagem fica na principal e o Farol abre sozinho na outra. Se a TV for desligada, ele volta quando ela ligar.</p>
+      <div class="acoes"><button class="btn btn-claro" id="btnTrocarTelas" type="button">Trocar as telas</button></div>
+      <div class="msg" id="msgTelas"></div>
+    </section>
+
     <section class="cartao" id="avisos">
       <h2>Avisos sonoros do Farol</h2>
       <p class="sub">Sirene e voz quando uma rota está perto do limite, atrasada ou pendente no fim do expediente. Cada aviso toca uma vez.</p>

@@ -60,6 +60,7 @@ try {
   await abrir('/farol');
   check('sem toque: pede para ligar o som e não gasta nenhum aviso', await ate(`!document.querySelector('#faixaToque').hidden`) && (await log()).length === 0 && await js(`fetch('/api/farol/avisos').then(r => r.json()).then(j => j.avisos.length)`) === 2);
   const antes = await js(`fetch('/api/farol/avisos').then(r => r.json()).then(j => j.avisos.map(a => a.rota_codigo + ':' + a.tipo))`);
+  await toque('[data-f="proximo"]'); check('primeiro toque num botão não se perde', await js(`document.querySelector('[data-f="proximo"]').classList.contains('ativo')`)); await js(`document.querySelector('[data-f=""]').click()`);
   check('fila: atrasado primeiro, depois o próximo do limite', JSON.stringify(antes) === '["05:atrasado","1961022:proximo"]', JSON.stringify(antes));
   await toque('#faixaToque');
   check('toque libera: faixa vermelha com o aviso', await ate(`!document.querySelector('#faixa').hidden && document.querySelector('#faixaTexto').textContent.match(/^ATENÇÃO! ROTA 05\\. CLIENTES: HMC, SÃO BENEDITO E HOSPITAL REGIONAL\\. LIMITE DAS \\d\\d:\\d\\d ULTRAPASSADO\\.$/)`), await js(`document.querySelector('#faixaTexto').textContent`));
@@ -108,6 +109,28 @@ try {
   await ate(`document.querySelector('#btnFarolTexto').textContent === 'Farol'`, 3000); await espera(200); await toque('#btnFarol');
   check('botão Farol abre o painel', await ate(`location.pathname === '/farol' && window.FAROL_PRONTO`));
   check('o peso lançado já aparece no Farol', await ate(`[...document.querySelectorAll('#dLinhas tr')].some(r => r.textContent.includes('HMC') && r.textContent.includes('125') && r.textContent.includes('aguardando envio'))`));
+
+  console.log('\nDuas telas: pesagem numa, Farol na televisão');
+  await abrir('/home', 'window.LE'); await js('window.LE.pronto'); await toque('.logo');
+  await js(`(() => { const f = document.createElement('iframe'); f.id = 'tv'; f.src = '/farol?tv=1'; f.style.cssText = 'position:fixed;left:0;bottom:0;width:1000px;height:560px;z-index:-1'; document.body.append(f); window.__TAURI__ = { core: { invoke: async c => (window.__cmd = c, true) } }; })()`);
+  check('janela da TV já abre em Modo TV, sem o botão Pesagem', await ate(`(w => w.FAROL_PRONTO && w.document.body.classList.contains('tv') && w.getComputedStyle(w.document.querySelector('.principal')).display === 'none')(document.querySelector('#tv').contentWindow)`));
+  await espera(1800); sql(`UPDATE farol_alerta SET anunciado_em = NULL`);
+  const sons = q => js(`(${q} === 'tv' ? document.querySelector('#tv').contentWindow : window).__log.filter(x => x[1] === 'fala' || x[1] === 'sirene').length`);
+  const p0 = await sons(`'pesagem'`), t0 = await sons(`'tv'`);
+  await js(`LEAlarme.consultar(); document.querySelector('#tv').contentWindow.LEAlarme.consultar()`);
+  check('aviso: a TV toca e a pesagem mostra "Parar som"', await ate(`document.querySelector('#btnFarolTexto').textContent === 'Parar som' && !document.querySelector('#tv').contentDocument.querySelector('#faixa').hidden`));
+  await espera(2500);
+  check('só a TV faz som', await sons(`'pesagem'`) === p0 && await sons(`'tv'`) > t0, `${p0} ${t0}`);
+  await toque('#btnFarol');
+  check('"Parar som" na pesagem cala a TV', await ate(`document.querySelector('#tv').contentDocument.querySelector('#faixa').hidden && document.querySelector('#btnFarolTexto').textContent === 'Farol'`, 3000));
+  await toque('#btnFarol');
+  check('botão Farol com a TV ligada: a pesagem continua na tela', await ate(`window.__cmd === 'abrir_farol' && document.querySelector('#btnFarolTexto').textContent === 'Está na TV'`, 2000) && await js(`location.pathname`) === '/home');
+  await js(`document.querySelector('#tv').contentWindow.LEAlarme.silenciar(15)`);
+  check('lista da TV passa sozinha', await ate(`document.querySelector('#tv').contentDocument.querySelector('.tabela-rola').scrollTop > 50`, 12000));
+  await js(`document.querySelector('#tv').remove()`); await espera(5200);
+  await post('/api/farol/silenciar', { minutos: 0 }); sql(`UPDATE farol_alerta SET anunciado_em = NULL`); await js('LEAlarme.consultar()');
+  check('TV desligada: a pesagem volta a tocar', await ate(`__log.filter(x => x[1] === 'sirene').length > 0`, 6000));
+  await js('LEAlarme.parar()'); await espera(1500); await abrir('/farol');
 
   console.log('\nPainel');
   const num = i => js(`document.querySelector('#${i}').textContent`);

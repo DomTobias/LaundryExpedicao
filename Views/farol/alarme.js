@@ -9,6 +9,8 @@
 //
 //  Sirene: gerada com WebAudio (nenhum arquivo). Voz: SpeechSynthesis com as vozes do Windows;
 //  só vozes instaladas (localService), para funcionar sem internet.
+//  Duas telas (pesagem + Farol na TV): só o Farol toca. As janelas conversam por BroadcastChannel;
+//  a pesagem mostra o que está tocando e o "Parar som" dela para o som da TV.
 //  Som bloqueado antes do primeiro toque (regra do WebView2): nada é reservado, espera o toque.
 // ════════════════════════════════════════════════════════════════
 (function () {
@@ -20,6 +22,9 @@
   let audio = { som: false, voz: false, na_pesagem: true, volume: 80, velocidade: 1, voz_nome: '', silenciado_seg: 0 };
   let tela = '', aoMudar = () => {}, atrasados = 0;
   let fila = [], tocando = null, rodando = false, ordem = 0;   // ordem: muda a cada "parar"
+  const canal = 'BroadcastChannel' in window ? new BroadcastChannel('le-farol') : null;
+  let tv = null, tvVista = 0;          // último recado da janela do Farol
+  const outraToca = () => tela === 'pesagem' && Date.now() - tvVista < 5000;
   const dormir = ms => new Promise(r => setTimeout(r, ms));
 
   async function api(url, corpo) {
@@ -29,7 +34,12 @@
     if (!j.success) throw new Error(j.message || 'falhou');
     return j;
   }
-  const avisar = () => aoMudar({ tocando, fila: fila.length, atrasados, audio, bloqueado: bloqueado(), vozes: vozes().length });
+  const recado = m => { try { canal?.postMessage(m); } catch { /* janela fechando */ } };
+  const presenca = () => { if (tela === 'farol') recado({ farol: true, tocando }); };
+  function avisar() {
+    aoMudar({ tocando: outraToca() ? tv : tocando, fila: fila.length, atrasados, audio, bloqueado: bloqueado(), vozes: vozes().length });
+    presenca();
+  }
 
   // ── Saída de áudio ───────────────────────────────────────────
   function preparar() {
@@ -105,26 +115,30 @@
   }
 
   // ── Fila ─────────────────────────────────────────────────────
-  const podeTocar = () => (audio.som || audio.voz) && !audio.silenciado_seg && !bloqueado() && (tela === 'farol' || audio.na_pesagem);
+  const podeTocar = () => (audio.som || audio.voz) && !audio.silenciado_seg && !bloqueado() && (tela === 'farol' || (audio.na_pesagem && !outraToca()));
+
+  // O bloqueio vale para todas as janelas do aplicativo: nunca duas vozes, nem na troca de quem toca.
+  const sozinho = fn => navigator.locks ? navigator.locks.request('le-farol-som', fn) : fn();
 
   async function seguir() {
     if (rodando) return;
     rodando = true;
-    try {
-      while (fila.length && podeTocar()) {
-        const espera = fila.shift();
-        let lista = [];
-        try { lista = (await api('/api/farol/anunciar', { ids: espera.ids })).avisos; } catch { break; }
-        for (const a of lista) {
-          const minha = ordem;
-          tocando = a; avisar();
-          if (audio.som) await sirene(a.tipo);
-          if (audio.voz && minha === ordem) await falar(a.fala);
-          tocando = null; avisar();
-          if (minha === ordem) await dormir(PAUSA_MS);
-        }
+    try { await sozinho(tocarFila); } finally { rodando = false; tocando = null; avisar(); }
+  }
+  async function tocarFila() {
+    while (fila.length && podeTocar()) {
+      const espera = fila.shift();
+      let lista = [];
+      try { lista = (await api('/api/farol/anunciar', { ids: espera.ids })).avisos; } catch { break; }
+      for (const a of lista) {
+        const minha = ordem;
+        tocando = a; avisar();
+        if (audio.som) await sirene(a.tipo);
+        if (audio.voz && minha === ordem) await falar(a.fala);
+        tocando = null; avisar();
+        if (minha === ordem) await dormir(PAUSA_MS);
       }
-    } finally { rodando = false; tocando = null; avisar(); }
+    }
   }
 
   async function consultar() {
@@ -143,6 +157,15 @@
     if (mestre) { mestre.gain.cancelScheduledValues(0); mestre.gain.value = 0; }
   }
 
+  if (canal) canal.onmessage = ({ data: m }) => {
+    if (m.farol && tela === 'pesagem') {
+      const antes = JSON.stringify([outraToca(), tv]); tvVista = Date.now(); tv = m.tocando;
+      if (antes !== JSON.stringify([true, tv])) avisar();
+    }
+    if (m.parar && tela === 'farol') window.LEAlarme.parar();
+    if (m.mudou && tela) { if (m.calar) calar(); consultar(); }
+  };
+
   window.LEAlarme = {
     iniciar(qual, fn) {
       tela = qual; if (fn) aoMudar = fn;
@@ -152,9 +175,11 @@
       window.addEventListener('pagehide', calar);
       consultar();
       setInterval(consultar, CONSULTA_MS);
+      if (qual === 'farol') setInterval(presenca, 1500);
     },
     /** Para o som agora e dispensa os avisos que estavam na fila (continuam visíveis no Farol). */
     async parar() {
+      if (outraToca()) { recado({ parar: true }); return; }
       const ids = fila.flatMap(a => a.ids);
       fila = []; calar();
       if (ids.length) { try { await api('/api/farol/anunciar', { ids }); } catch { /* voltam no próximo ciclo */ } }
@@ -163,8 +188,11 @@
     async silenciar(minutos) {
       if (minutos) calar();
       audio = (await api('/api/farol/silenciar', { minutos })).audio;
+      recado({ mudou: true, calar: !!minutos });
       avisar(); seguir();
     },
+    /** As configurações mudaram: a outra janela lê de novo. */
+    mudou() { recado({ mudou: true }); },
     consultar, vozes, vozEscolhida,
     async testarSirene(o) { preparar(); await dormir(80); calar(); return sirene('atrasado', o.volume); },
     async testarVoz(frases, o) { preparar(); calar(); return falar(frases, o); },

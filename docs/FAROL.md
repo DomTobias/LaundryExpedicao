@@ -24,6 +24,11 @@ A tela consulta `/api/farol/avisos` a cada 10 s e só toca depois de reservar o 
 A sirene é gerada por Web Audio e a voz por SpeechSynthesis, apenas com vozes locais pt-BR.
 O WebView2 abre com `--autoplay-policy=no-user-gesture-required`; se ainda assim bloquear, a tela pede um toque.
 
+## Duas telas (1.2.0)
+O launcher (`main.rs`, `ajustar_telas`) confere as telas a cada 2 s e abre `/farol?tv=1` numa segunda janela, sem permissão para
+comandos nativos. A escolha invertida fica no arquivo `telas-trocadas` da pasta de dados. As janelas se falam por BroadcastChannel,
+e um Web Lock único impede duas vozes ao mesmo tempo. Sem recado da TV por 5 s, a pesagem volta a tocar os avisos.
+
 ## Identidade visual
 Valores copiados do Laundry Production Desktop: `Views/pesagem/pesagem.css` (pesagem e configurações) e
 `Views/dashboard/dashboard.php` (Farol). A pesagem mantém botões e letras maiores por causa do toque.

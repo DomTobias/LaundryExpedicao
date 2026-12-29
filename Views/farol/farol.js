@@ -189,14 +189,27 @@
   document.querySelectorAll('.aba').forEach(b => b.addEventListener('click', () => aba(b.dataset.aba)));
 
   // Modo TV: só hoje, letras maiores, sem filtros. Fica lembrado neste computador.
+  // Na janela da televisão (?tv=1, aberta pelo aplicativo na segunda tela) ele já começa ligado.
+  const janelaTv = new URLSearchParams(location.search).has('tv');
+  document.body.classList.toggle('janela-tv', janelaTv);
   function tv(liga, tela = true) {
     document.body.classList.toggle('tv', liga);
     $('btnTv').setAttribute('aria-pressed', liga); $('tvTexto').textContent = liga ? 'Sair do Modo TV' : 'Modo TV';
-    localStorage.setItem('farol-tv', liga ? '1' : '');
+    if (!janelaTv) localStorage.setItem('farol-tv', liga ? '1' : '');
     if (liga) { filtro = ''; dia = null; document.querySelectorAll('[data-f]').forEach(x => x.classList.toggle('ativo', !x.dataset.f)); aba('dia'); }
+    if (janelaTv) return;                                   // a janela já ocupa a TV inteira
     if (tela && liga) document.documentElement.requestFullscreen?.().catch(() => {});
     if (tela && !liga && document.fullscreenElement) document.exitFullscreen();
   }
+  // Ninguém mexe na TV: a lista passa sozinha, página por página, e volta aos atrasados no topo.
+  let mexeu = 0;
+  ['pointerdown', 'wheel', 'keydown'].forEach(e => document.addEventListener(e, () => { mexeu = Date.now(); }, { passive: true }));
+  setInterval(() => {
+    const t = document.querySelector('#aba-dia .tabela-rola');
+    if (!document.body.classList.contains('tv') || Date.now() - mexeu < 30000 || t.scrollHeight <= t.clientHeight + 4) return;
+    const fim = t.scrollTop + t.clientHeight >= t.scrollHeight - 4;
+    t.scrollTo({ top: tocava || fim ? 0 : t.scrollTop + t.clientHeight * .75, behavior: 'smooth' });
+  }, 8000);
   $('btnTv').addEventListener('click', () => tv(!document.body.classList.contains('tv')));
 
   const CONEXAO = { connected: ['ok', 'MySQL conectado'], syncing: ['syncing', 'Sincronizando…'], disconnected: ['error', 'Trabalhando localmente'], worker_down: ['error', 'Sincronização parada'],
@@ -215,7 +228,7 @@
   $('btnParar').addEventListener('click', () => LEAlarme.parar());
 
   const situacaoAviso = a => a.tipo === 'atrasado' ? `LIMITE DAS ${a.limite} ULTRAPASSADO.` : a.tipo === 'proximo' ? `FALTAM ${a.minutos} MIN PARA O LIMITE DAS ${a.limite}.` : 'SEM EXPEDIÇÃO NO FIM DO EXPEDIENTE.';
-  let tocava = null;
+  let tocava = null, sumir = 0;
   LEAlarme.iniciar('farol', a => {
     const f = $('faixa');
     f.hidden = !a.tocando;
@@ -226,7 +239,10 @@
     $('btnSom').classList.toggle('mudo', mudo);
     $('somTexto').textContent = desligado ? 'Som desligado' : mudo ? `Mudo até ${a.audio.silenciado_ate}` : 'Som ligado';
     $('somVoltar').hidden = desligado || !mudo;
-    $('faixaToque').hidden = !a.bloqueado || mudo;
+    // Some só depois do toque: se sumisse entre apertar e soltar, a tela subiria e o toque no botão se perderia.
+    const pedir = a.bloqueado && !mudo;
+    clearTimeout(sumir);
+    if (pedir) $('faixaToque').hidden = false; else sumir = setTimeout(() => { $('faixaToque').hidden = true; }, 500);
   });
 
   // ── Início ───────────────────────────────────────────────────
@@ -241,7 +257,7 @@
       $('hCliente').innerHTML = '<option value="">Todos os clientes</option>' + f.clientes.map(c => `<option value="${esc(c.chave)}">${esc(c.nome)}</option>`).join('');
       $('hRota').innerHTML = '<option value="">Todas as rotas</option>' + f.rotas.map(r => `<option value="${esc(r.codigo)}">${esc(r.codigo)}${r.nome ? ' — ' + esc(r.nome) : ''}</option>`).join('');
     } catch { /* o painel mostra o erro */ }
-    if (localStorage.getItem('farol-tv')) tv(true, false); else if (location.hash === '#historico') aba('hist'); else await carregarDia();
+    if (janelaTv || localStorage.getItem('farol-tv')) tv(true, false); else if (location.hash === '#historico') aba('hist'); else await carregarDia();
     window.FAROL_PRONTO = true;
   })();
   status();

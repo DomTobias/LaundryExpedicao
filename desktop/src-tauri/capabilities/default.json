@@ -1,13 +1,15 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permite que a interface local (servidor PHP em 127.0.0.1) encerre o aplicativo pelo botão Sair das configurações.",
+  "description": "Permite que a interface local (servidor PHP em 127.0.0.1) encerre o aplicativo e controle a segunda tela. A janela do Farol não recebe permissão nenhuma.",
   "windows": ["main"],
   "remote": {
     "urls": ["http://127.0.0.1:*/*"]
   },
   "permissions": [
     "core:default",
-    "allow-exit-app"
+    "allow-exit-app",
+    "allow-abrir-farol",
+    "allow-trocar-telas"
   ]
 }
