@@ -1,8 +1,8 @@
 /* Configurações do TI — mesmos tokens da tela da expedição. */
 :root {
-  --teal: #00A4A7; --teal-esc: #008A8C; --teal-claro: #E6F6F6;
-  --fundo: #F2F2F2; --cartao: #FFFFFF; --borda: #E4E7EC;
-  --texto: #111827; --texto-2: #4B5563; --texto-3: #6B7280;
+  --teal: #00A4A7; --teal-esc: #007C80; --teal-esc2: #00656A; --teal-claro: #E3F4F4;
+  --fundo: #EAF0F0; --cartao: #FFFFFF; --borda: #D5DFE0;
+  --texto: #10262A; --texto-2: #47595D; --texto-3: #5C6D70;
   --ok: #15803D; --ok-claro: #F0FDF4; --alerta: #B45309; --alerta-claro: #FFFBEB; --erro: #DC2626; --erro-claro: #FEF2F2;
 }
 * { box-sizing: border-box; }
@@ -35,8 +35,8 @@ input:focus, select:focus { outline: 3px solid var(--teal-claro); border-color: 
 .btn { font: inherit; font-weight: 700; font-size: 17px; min-height: 56px; padding: 0 22px; border-radius: 12px; cursor: pointer;
        display: inline-flex; align-items: center; justify-content: center; text-decoration: none; border: 1px solid transparent; }
 .btn:disabled { opacity: .5; cursor: default; }
-.btn-primario { background: var(--teal); color: #fff; }
-.btn-primario:hover { background: var(--teal-esc); }
+.btn-primario { background: var(--teal-esc); color: #fff; }
+.btn-primario:hover { background: var(--teal-esc2); }
 .btn-claro { background: #fff; color: var(--texto); border-color: var(--borda); }
 .btn-escuro { background: var(--texto); color: #fff; }
 .btn:focus-visible { outline: 3px solid var(--teal); outline-offset: 2px; }

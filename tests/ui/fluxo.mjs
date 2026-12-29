@@ -156,6 +156,8 @@ try {
     // ?demo=carregando nunca responde: espera no máximo 1,5 s.
     await js(`Promise.race([window.LE.pronto, new Promise(r => setTimeout(r, 1500))])`);
     await espera(400);
+    // Mede só depois da animação de entrada (num computador lento, ela ainda estaria correndo).
+    await js(`Promise.all((document.querySelector('.passo.ativo')?.getAnimations() || []).map(a => a.finished.catch(() => 0))).then(() => 1)`);
   };
   const temDemo = await js(`fetch('/Views/expedicao/demo.js').then(r => r.ok)`);
   if (!temDemo) check('demo.js disponível (servidor de desenvolvimento)', false, 'rode com php -S na pasta do projeto');
@@ -192,16 +194,29 @@ try {
     await espera(5600);   // passa uma atualização (5 s)
     check('rolagem mantida após a atualização de 5 s', await js(`document.querySelector('#rotas').scrollTop`) === antesTopo && antesTopo > 0, `antes ${antesTopo}, depois ${await js(`document.querySelector('#rotas').scrollTop`)}`);
 
+    console.log('\nPeso inteiro no visor');
+    for (const [w, h] of [[1024, 680], [1366, 768], [1920, 1080]]) {
+      for (const [peso, texto] of [['999,99', '999,99'], ['1234,56', '1.234,56'], ['12345,67', '12.345,67'], ['50000,25', '50.000,25']]) {
+        await abrir(`demo=1&peso=${peso}`, w, h);
+        const v = await js(`(() => { const e = document.querySelector('#pesoVal'); return [e.textContent, e.scrollWidth, e.clientWidth]; })()`);
+        check(`${w}x${h}: ${texto} aparece inteiro`, v[0] === texto && v[2] > 0 && v[1] <= v[2], JSON.stringify(v));
+      }
+    }
+
     console.log('\nMesma forma do SCANOUT');
     await abrir('demo=17&peso=120,5&passo=2');
     check('todo cartão de rota tem código, saída e nome', await js(`[...document.querySelectorAll('#rotas .pi-card')].every(c => /^\\d{7}$/.test(c.querySelector('.rota-cod').textContent) && /^Saída \\d\\d:\\d\\d$/.test(c.querySelector('.rota-saida').textContent) && c.querySelector('strong').textContent)`));
     check('Voltar no canto direito', await js(`document.querySelector('#passo2 .btn-voltar').getBoundingClientRect().right > innerWidth - 60`));
     for (const [q, passo] of [['peso=12', 1], ['peso=12&passo=2', 2], ['peso=12&passo=3', 3], ['passo=4', 4]]) {
       await abrir('demo=17&' + q);
-      check(`passo ${passo}: mostra "LaundryExpedição", botões de 64 px ou mais e sem rolagem da página`, await js(`(() => { const a = document.querySelector('.passo.ativo'); return a.id === 'passo${passo}' && a.querySelector('.marca').textContent.startsWith('LaundryExpedição') && [...a.querySelectorAll('button')].every(b => { const r = b.getBoundingClientRect(); return !r.height || (r.height >= 64 && r.width >= 64); }) && document.documentElement.scrollHeight <= innerHeight; })()`));
-      if (passo === 1) check('pergunta o peso líquido e avisa do SCANOUT', await js(`document.querySelector('#t1').textContent === 'Qual é o peso líquido?' && document.querySelector('#passo1 .marca').textContent.includes('Não finaliza no SCANOUT')`));
+      check(`passo ${passo}: só o logo, sem nome nem aviso do SCANOUT, botões de 64 px ou mais e sem rolagem da página`, await js(`(() => { const a = document.querySelector('.passo.ativo'); return a.id === 'passo${passo}' && a.querySelector('.logo').naturalWidth > 0 && a.querySelector('.logo').getBoundingClientRect().height >= 40 && !/LaundryExpedi|SCANOUT/.test(document.querySelector('.app').textContent) && document.querySelector('#status').hidden && [...a.querySelectorAll('button')].every(b => { const r = b.getBoundingClientRect(); return !r.height || (r.height >= 64 && r.width >= 64); }) && document.documentElement.scrollHeight <= innerHeight; })()`));
+      if (passo === 1) check('pergunta o peso líquido', await js(`document.querySelector('#t1').textContent === 'Qual é o peso líquido?'`));
       if (passo === 3) check('linha da rota igual à do SCANOUT', await js(`/^ROTA: 1961022 (DOMINGO|SEGUNDA|TERÇA|QUARTA|QUINTA|SEXTA|SÁBADO) 09:00 - HP CENTRO T1$/.test(document.querySelector('#p3Rota').textContent)`));
-      if (passo === 4) check('Salvo! mostra código e nome da rota e o aviso', await js(`document.querySelector('#p4Rota').textContent === 'ROTA: 1961022 - HP CENTRO T1' && document.querySelector('.salvo-scanout').textContent === 'Isto não finaliza o documento no SCANOUT.'`));
+      if (passo === 4) check('Salvo! mostra código e nome da rota', await js(`document.querySelector('#p4Rota').textContent === 'ROTA: 1961022 - HP CENTRO T1'`));
+    }
+    for (const [d, frase] of [['offline', 'Sem internet. Pode continuar trabalhando.'], ['ti', 'Chame o TI']]) {
+      await abrir(`demo=${d}`);
+      check(`${d}: o rodapé continua avisando`, await js(`!document.querySelector('#status').hidden && document.querySelector('#statusTexto').textContent === '${frase}'`));
     }
     await abrir('demo=amanha&peso=12&passo=2');
     check('rotas de amanhã no fim, com etiqueta', await js(`(() => { const e = [...document.querySelectorAll('#rotas .pi-card')].map(c => c.querySelector('.etiqueta')?.textContent || ''); return e.length === 10 && e.slice(0, 6).every(x => !x) && e.slice(6).every(x => x === 'Saída de amanhã'); })()`));

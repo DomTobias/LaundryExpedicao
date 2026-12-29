@@ -64,6 +64,8 @@ O usuário informou que não importam agora. Fica só o que se vê: Andamento ap
 | Aviso | Finalizar Documento | Não há | Peso: "Não finaliza no SCANOUT". Salvo: "Isto não finaliza o documento no SCANOUT." | Sem passo novo |
 | Cores | Não confirmadas | Verde = pronto, com ✓ e palavra | Manter | Usuário: não importam agora |
 
+**Alterado depois, a pedido do usuário (28/12/2026):** as telas mostram só o logo, sem o nome do aplicativo e sem os avisos do SCANOUT.
+
 **Fica de fora:** tabela, busca, páginas, impressão, RFID, taras, gaiolas, item manual e finalizados. Não servem para registrar peso, rota e cliente.
 
 ## 8. Decisões do usuário (28/12/2026)

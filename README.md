@@ -112,8 +112,7 @@ no LaundryControl. `GET_LOCK` (usado na geração da agenda) não exige permiss�
 - **Rota de amanhã:** o lançamento é salvo na hora, mas só é enviado a partir das 00:00 do dia da
   rota, com a data e a hora reais (o LaundryControl só tem agenda até hoje). O aplicativo precisa
   estar aberto nesse dia. Até lá conta em *Aguardando envio* e outro computador não o vê.
-- **SCANOUT:** registrar o peso aqui não finaliza o documento no SCANOUT; as telas do peso e
-  *Salvo!* avisam isso.
+- **SCANOUT:** registrar o peso aqui não finaliza o documento no SCANOUT (a tela não avisa isso).
 - **Clientes** em ordem de sequência; os já lançados vão para o fim, em verde, com peso e hora.
   Tocar num cliente pronto só mostra quando e quanto foi lançado.
 - **Um lançamento por cliente, por rota, por dia** (o peso é o total). Se dois computadores lançarem
@@ -122,7 +121,7 @@ no LaundryControl. `GET_LOCK` (usado na geração da agenda) não exige permiss�
 - **Madrugada:** entre 00:00 e 05:59 aparecem primeiro as rotas de ontem com saída a partir das
   18:00 que ainda têm cliente pendente (etiqueta *Saída de ontem*); o lançamento conta no dia da rota.
 - **Tela parada** nos passos de rota ou cliente: volta ao peso em 60 segundos, com contagem nos últimos 10.
-- **Indicador de conexão:** *Tudo certo*, *Enviando…*, *Sem internet. Pode continuar trabalhando.*
+- **Indicador de conexão:** só aparece quando há algo a dizer: *Enviando…*, *Sem internet. Pode continuar trabalhando.*
   ou *Chame o TI* (erro, serviço parado ou falta configurar).
 - **Envio:** cada lançamento é enviado 60 segundos depois do toque (prazo do Desfazer), um por vez
   (o de rota de amanhã espera o dia da rota).

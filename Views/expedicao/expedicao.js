@@ -63,6 +63,7 @@
       el.textContent = d === undefined ? int : `${int},${d}`;
       el.classList.remove('vazio');
     }
+    el.classList.toggle('comprido', el.textContent.length > 7);   // ex.: 1.234,56: letra menor para não cortar o número
     $('btnOk').disabled = bloqueado() || !(pesoNum() > 0);
   }
 
@@ -207,6 +208,9 @@
     });
   }
 
+  // Só visual: nome comprido ganha um cartão de duas colunas.
+  const longo = c => c.nome.length > 40 ? ' longo' : '';
+
   function mostrarClientes() {
     const r = rotaAtual();
     if (!r) { irPara(2); return; }
@@ -214,7 +218,7 @@
     // Mesma linha do cabeçalho do SCANOUT: código, dia, hora de saída e nome.
     $('p3Rota').textContent = `ROTA: ${[r.codigo, diaSemana(r.data_agenda), r.saida].filter(Boolean).join(' ')}${r.nome ? ` - ${r.nome}` : ''}`;
     $('clientes').innerHTML = ordenarClientes(r.clientes).map(c => c.pronto ? `
-        <button class="pi-card cliente pronto" data-prog="${c.programacao_id}">
+        <button class="pi-card cliente pronto${longo(c)}" data-prog="${c.programacao_id}">
           <div class="seq" aria-hidden="true">✓</div>
           <div class="pi-text">
             <strong>${esc(c.nome)}</strong>
@@ -223,7 +227,7 @@
               ${c.hora ? `<span>${esc(c.hora)}</span>` : ''}</span>
           </div>
         </button>` : `
-        <button class="pi-card cliente" data-prog="${c.programacao_id}">
+        <button class="pi-card cliente${longo(c)}" data-prog="${c.programacao_id}">
           <div class="seq" aria-hidden="true">${c.sequencia != null ? esc(c.sequencia) : '•'}</div>
           <div class="pi-text"><strong>${esc(c.nome)}</strong></div>
         </button>`).join('');
@@ -449,9 +453,8 @@
     }
   }
 
-  // Indicador de conexão: só quatro frases, sem termo técnico.
+  // Indicador de conexão: três frases, sem termo técnico. Com tudo certo, não aparece nada.
   const FRASES = {
-    ok:       'Tudo certo',
     enviando: 'Enviando…',
     offline:  'Sem internet. Pode continuar trabalhando.',
     ti:       'Chame o TI',
@@ -470,14 +473,14 @@
     ultimoStatus = s;
     mostrarStatus();
   }
-  // "Tudo certo" só depois da primeira verificação e sem bloqueio na tela.
+  // Só aparece depois da primeira verificação, e só quando há algo a dizer.
   function mostrarStatus() {
     const st = $('status');
     if (ultimoStatus === undefined) { st.hidden = true; return; }
     let e = estadoConexao(ultimoStatus);
     const b = motivoBloqueio();
-    if (e === 'ok' && b) {
-      if (b.quem !== 'ti') { st.hidden = true; return; }   // carregando ou "chame o líder": a frase já está na tela
+    if (e === 'ok') {
+      if (!b || b.quem !== 'ti') { st.hidden = true; return; }   // tudo certo, carregando ou "chame o líder"
       e = 'ti';
     }
     st.hidden = false;

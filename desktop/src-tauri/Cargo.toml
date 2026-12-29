@@ -1,6 +1,6 @@
 [package]
 name = "laundry-expedicao"
-version = "1.0.2"
+version = "1.0.3"
 description = "LaundryExpedição — aplicativo desktop local-first da expedição"
 edition = "2021"
 publish = false

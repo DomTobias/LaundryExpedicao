@@ -18,11 +18,13 @@ $vCss = (string) @filemtime(__DIR__ . '/expedicao.css');   // o CSS tem a própr
 
   <!-- ═══════════ PASSO 1 — PESO ═══════════ -->
   <section class="passo ativo" id="passo1" aria-labelledby="t1">
-    <div class="marca">LaundryExpedição<small>Não finaliza no SCANOUT</small></div>
-    <h1 class="titulo" id="t1">Qual é o peso líquido?</h1>
-    <button class="btn-sair" id="btnSair" type="button">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>Sair
-    </button>
+    <header class="topo">
+      <img class="logo" src="/Views/img/logo.png" alt="LaundryExpedição"/>
+      <h1 class="titulo" id="t1">Qual é o peso líquido?</h1>
+      <button class="btn-sair" id="btnSair" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>Sair
+      </button>
+    </header>
     <div class="p1-grid">
       <div class="outer-card teclado-card" id="teclado" hidden>
         <div class="np-display" aria-live="polite">
@@ -65,7 +67,7 @@ $vCss = (string) @filemtime(__DIR__ . '/expedicao.css');   // o CSS tem a própr
   <section class="passo" id="passo2" aria-labelledby="t2">
     <div class="topo">
       <div class="escolhas"><span class="chip peso" id="p2Peso"></span></div>
-      <div class="meio"><div class="marca">LaundryExpedição</div><h1 class="titulo" id="t2">Qual é a rota?</h1></div>
+      <div class="meio"><div class="titulo-linha"><img class="logo" src="/Views/img/logo.png" alt="LaundryExpedição"/><h1 class="titulo" id="t2">Qual é a rota?</h1></div></div>
       <button class="btn-voltar" data-voltar="1"><img src="/Views/img/ic_back.svg" alt=""/>Voltar</button>
     </div>
     <div class="lista">
@@ -81,7 +83,7 @@ $vCss = (string) @filemtime(__DIR__ . '/expedicao.css');   // o CSS tem a própr
   <section class="passo" id="passo3" aria-labelledby="t3">
     <div class="topo">
       <div class="escolhas"><span class="chip peso" id="p3Peso"></span></div>
-      <div class="meio"><div class="marca">LaundryExpedição</div><h1 class="titulo" id="t3">Qual é o cliente?</h1><div class="rota-linha" id="p3Rota"></div></div>
+      <div class="meio"><div class="titulo-linha"><img class="logo" src="/Views/img/logo.png" alt="LaundryExpedição"/><h1 class="titulo" id="t3">Qual é o cliente?</h1></div><div class="rota-linha" id="p3Rota"></div></div>
       <button class="btn-voltar" data-voltar="2"><img src="/Views/img/ic_back.svg" alt=""/>Voltar</button>
     </div>
     <div class="faixa-erro" id="faixaErro" role="alert" hidden>Não salvou. Toque de novo.</div>
@@ -97,20 +99,23 @@ $vCss = (string) @filemtime(__DIR__ . '/expedicao.css');   // o CSS tem a própr
 
   <!-- ═══════════ PASSO 4 — SALVO ═══════════ -->
   <section class="passo" id="passo4" aria-live="assertive">
-    <div class="marca">LaundryExpedição</div>
-    <div class="salvo-ic">
-      <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+    <img class="logo" src="/Views/img/logo.png" alt="LaundryExpedição"/>
+    <div class="salvo-cartao">
+      <div class="salvo-topo">
+        <div class="salvo-ic">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+        </div>
+        <div class="salvo-titulo">Salvo!</div>
+      </div>
+      <div class="salvo-peso" id="p4Peso"></div>
+      <div class="salvo-cliente" id="p4Cliente"></div>
+      <div class="salvo-rota" id="p4Rota"></div>
+      <div class="salvo-acoes">
+        <button class="btn-proximo" id="btnProximo">Próximo peso</button>
+        <button class="btn-desfazer" id="btnDesfazerSalvo">Desfazer</button>
+      </div>
+      <div class="salvo-barra"><i id="p4Barra"></i></div>
     </div>
-    <div class="salvo-titulo">Salvo!</div>
-    <div class="salvo-peso" id="p4Peso"></div>
-    <div class="salvo-cliente" id="p4Cliente"></div>
-    <div class="salvo-rota" id="p4Rota"></div>
-    <div class="salvo-scanout">Isto não finaliza o documento no SCANOUT.</div>
-    <div class="salvo-acoes">
-      <button class="btn-proximo" id="btnProximo">Próximo peso</button>
-      <button class="btn-desfazer" id="btnDesfazerSalvo">Desfazer</button>
-    </div>
-    <div class="salvo-barra"><i id="p4Barra"></i></div>
   </section>
 
   <div class="status" id="status" data-estado="" aria-live="polite" hidden><span class="dot"></span><span id="statusTexto"></span></div>
