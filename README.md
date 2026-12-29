@@ -79,6 +79,8 @@ Quando não há rotas para mostrar, a tela diz uma frase curta e, embaixo, um c�
 
 ## Permissões do usuário MySQL
 
+O Farol não precisa de permissão nova.
+
 Crie um usuário só para este aplicativo (troque `laundry`, o host e a senha):
 
 ```sql
@@ -132,6 +134,35 @@ no LaundryControl. `GET_LOCK` (usado na geração da agenda) não exige permiss�
 - **Últimos lançamentos:** ✓ para aguardando e enviado; em âmbar, *Já lançado por outro. Não valeu.*
   (conflito) ou *Chame o TI.* (erro).
 
+## Farol da Expedição
+
+Abre pelo botão **Farol** da tela de peso (o número vermelho é a quantidade de clientes atrasados).
+
+- **Hoje:** programados, expedidos, pendentes, atrasados e % concluído; lista do dia com situação, tempo até o limite,
+  rota, janela, peso e operador; filtros, busca, outros dias, alertas e exportação que abre no Excel. Atualiza a cada 15 s.
+- **Histórico:** período de até 366 dias, com filtros, gráficos por dia, pontualidade por cliente, rota e operador.
+- **Modo TV:** letras maiores, tela cheia e sem filtros. O computador lembra a escolha.
+
+| Farol | Situação |
+|---|---|
+| Verde | Expedido no prazo, ou pendente com tempo |
+| Amarelo | Próximo do limite (`planta.minutos_alerta`, padrão 60 min), ou expedido com atraso |
+| Vermelho | O limite passou sem expedição |
+
+As regras são as do LaundryControl (`limite_em` da agenda). O Farol só lê: não grava nada no MySQL. Corrigir ou cancelar
+expedição, importar rotas e configurar a planta continuam no LaundryControl.
+
+### Sirene e voz
+
+Cada rota gera um aviso quando fica perto do limite, atrasa ou segue pendente no fim do expediente: sirene, pausa, voz
+("Atenção! Rota 05. Clientes: …") e só então o próximo da fila. Cada aviso toca **uma vez**, mesmo com duas telas ou depois de
+reabrir; aviso com mais de 30 minutos aparece no painel, mas não toca. Cliente expedido enquanto o aviso esperava não é falado.
+
+- **Parar:** botão **Parar som**, no Farol e na pesagem. **Silenciar:** botão *Som ligado* → 15, 30 ou 60 minutos.
+- **Configurar:** Configurações → *Avisos sonoros do Farol* (sirene, voz, volume, velocidade, voz usada, testes).
+- **Voz:** usa as vozes em português do Brasil instaladas no Windows (Maria, Daniel), sem internet. Sem nenhuma, só a sirene toca:
+  instale em Configurações do Windows → Hora e idioma → Fala → Adicionar vozes. O volume do Windows também precisa estar ligado.
+
 ## Dados no computador
 
 `%LOCALAPPDATA%\LaundryExpedicao\` (por usuário do Windows):
@@ -172,6 +203,8 @@ Capturas: `desktop\scripts\capturas.ps1` (gera `docs\capturas\1024x680`, `1366x7
 
 ```powershell
 php tests\SecurityTest.php          # token, Host/Origin, estáticos, senha (sem rede)
+php tests\FarolTest.php             # painel, alertas, avisos, histórico e migração (sem rede)
+node tests\ui\farol.mjs             # Farol, sirene, voz e fila num navegador mudo, com dados temporários
 
 # Envio e recebimento: SOMENTE contra um MySQL de teste ("test" no nome do banco),
 # criado com sql/expedicao.sql do LaundryControl + tabelas cliente(id, nome, contrato_id) e operador(id, nome).

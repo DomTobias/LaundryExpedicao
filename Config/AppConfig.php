@@ -47,6 +47,16 @@ final class AppConfig
             'computador_nome'    => '',       // ex.: "Expedição 1" (vai em registrado_por)
             'peso_max_pergunta'  => 2000,     // acima disso, pergunta "Está certo?"
         ],
+        // Avisos do Farol da Expedição (sirene e voz) neste computador.
+        'farol' => [
+            'som'            => true,
+            'voz'            => true,
+            'na_pesagem'     => true,     // também avisa com a tela de pesagem aberta
+            'volume'         => 80,       // 0 a 100
+            'velocidade'     => 1.0,      // 0,7 a 1,4
+            'voz_nome'       => '',       // vazio = melhor voz pt-BR instalada no Windows
+            'silenciado_ate' => '',       // 'AAAA-MM-DD HH:MM:SS' (horário local)
+        ],
         'backup' => [
             'keep'        => 30,
             'daily'       => true,

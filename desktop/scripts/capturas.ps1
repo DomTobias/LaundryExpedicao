@@ -51,7 +51,7 @@ foreach ($tam in $Tamanhos) {
         # Sem --hide-scrollbars: a barra de rolagem faz parte do que o operador vê.
         # O Edge devolve o controle antes de gravar: -Wait espera também os processos filhos.
         $inicio = Get-Date
-        Start-Process $browser -Wait -WindowStyle Hidden -ArgumentList '--headless=new', '--disable-gpu', '--force-device-scale-factor=1',
+        Start-Process $browser -Wait -WindowStyle Hidden -ArgumentList '--headless=new', '--force-prefers-reduced-motion', '--disable-gpu', '--force-device-scale-factor=1',
             "`"--user-data-dir=$perfil`"", "--window-size=$w,$h", '--virtual-time-budget=4000', "`"--screenshot=$out`"", "`"$url`""
         if (-not (Test-Path $out) -or (Get-Item $out).LastWriteTime -lt $inicio) { $faltou += "$tam/$nome"; Write-Host "$tam  $nome  NÃO GRAVOU" -ForegroundColor Red; continue }
         Write-Host "$tam  $nome"

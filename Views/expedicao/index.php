@@ -9,6 +9,7 @@ $vCss = (string) @filemtime(__DIR__ . '/expedicao.css');   // o CSS tem a própr
 <head>
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <link rel="icon" href="/Views/img/logo.png" />
   <title>LaundryExpedição</title>
   <link href="/Views/vendor/fonts/fonts.css" rel="stylesheet"/>
   <link href="/Views/expedicao/expedicao.css?v=<?= htmlspecialchars($vCss) ?>" rel="stylesheet"/>
@@ -21,9 +22,14 @@ $vCss = (string) @filemtime(__DIR__ . '/expedicao.css');   // o CSS tem a própr
     <header class="topo">
       <img class="logo" src="/Views/img/logo.png" alt="LaundryExpedição"/>
       <h1 class="titulo" id="t1">Qual é o peso líquido?</h1>
+      <div class="topo-acoes">
+      <button class="btn-farol" id="btnFarol" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18v-5a5 5 0 0 1 10 0v5"/><path d="M5 21h14v-3H5z"/><path d="M12 2v2M4.2 5.2l1.4 1.4M19.8 5.2l-1.4 1.4"/></svg><span id="btnFarolTexto">Farol</span><span class="n" id="btnFarolN" hidden></span>
+      </button>
       <button class="btn-sair" id="btnSair" type="button">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>Sair
       </button>
+      </div>
     </header>
     <div class="p1-grid">
       <div class="outer-card teclado-card" id="teclado" hidden>
@@ -46,7 +52,7 @@ $vCss = (string) @filemtime(__DIR__ . '/expedicao.css');   // o CSS tem a própr
 
       <div class="outer-card bloqueio carregando" id="bloqueio">
         <div class="bl-icone">
-          <svg viewBox="0 0 24 24" fill="none" stroke="#B45309" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
             <line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
           </svg>
@@ -142,6 +148,7 @@ $vCss = (string) @filemtime(__DIR__ . '/expedicao.css');   // o CSS tem a própr
 </div>
 
 <?php if ($demo): ?><script src="/Views/expedicao/demo.js?v=<?= htmlspecialchars($v) ?>"></script><?php endif; ?>
+<script src="/Views/farol/alarme.js?v=<?= htmlspecialchars((string) @filemtime(__DIR__ . '/../farol/alarme.js')) ?>"></script>
 <script src="/Views/expedicao/expedicao.js?v=<?= htmlspecialchars($v) ?>"></script>
 </body>
 </html>

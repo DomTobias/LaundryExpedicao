@@ -130,6 +130,24 @@ if (str_starts_with($request, '/api/expedicao/')) {
     exit;
 }
 
+if (str_starts_with($request, '/api/farol/')) {
+    require_once __DIR__ . '/Controllers/FarolController.php';
+    $ctrl = new FarolController();
+    $action = explode('/', trim($request, '/'))[2] ?? '';
+    match (true) {
+        $method === 'GET'  && $action === 'painel'    => $ctrl->painel(),
+        $method === 'GET'  && $action === 'historico' => $ctrl->historico(),
+        $method === 'GET'  && $action === 'filtros'   => $ctrl->filtros(),
+        $method === 'GET'  && $action === 'avisos'    => $ctrl->avisos(),
+        $method === 'POST' && $action === 'anunciar'  => $ctrl->anunciar(),
+        $method === 'POST' && $action === 'silenciar' => $ctrl->silenciar(),
+        $method === 'GET'  && $action === 'audio'     => $ctrl->getAudio(),
+        $method === 'POST' && $action === 'audio'     => $ctrl->saveAudio(),
+        default => $ctrl->notFound(),
+    };
+    exit;
+}
+
 if (str_starts_with($request, '/api/sync')) {
     require_once __DIR__ . '/Controllers/SyncController.php';
     $ctrl = new SyncController();
@@ -154,6 +172,7 @@ if (str_starts_with($request, '/api/sync')) {
 // ─────────────────────────────────────────────────────────
 switch ($request) {
     case '/home':          require __DIR__ . '/Views/expedicao/index.php';      break;
+    case '/farol':         require __DIR__ . '/Views/farol/index.php';          break;
     case '/configuracoes': require __DIR__ . '/Views/configuracoes/index.php';  break;
     default:
         http_response_code(404);

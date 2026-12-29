@@ -158,6 +158,56 @@
     carregarBackups();
   });
 
+  // ── Avisos sonoros do Farol ────────────────────────────────
+  let testeFala = [], silenciado = false;
+  const formAv = () => ({ som: $('avSom').checked, voz: $('avVoz').checked, na_pesagem: $('avPesagem').checked,
+                          volume: +$('avVolume').value, velocidade: +$('avVelocidade').value, voz_nome: $('avVozNome').value });
+  function rotulosAv() {
+    $('avVolTxt').textContent = $('avVolume').value + '%';
+    $('avVelTxt').textContent = String((+$('avVelocidade').value).toFixed(2)).replace('.', ',') + '×';
+  }
+  // Só vozes pt-BR instaladas no Windows: as vozes "online" precisam de internet.
+  function listarVozes(sel = $('avVozNome').value) {
+    const v = LEAlarme.vozes(), auto = LEAlarme.vozEscolhida('');
+    $('avVozNome').innerHTML = `<option value="">Automática${auto ? ': ' + esc(auto.name) : ''}</option>` + v.map(x => `<option value="${esc(x.name)}">${esc(x.name)}</option>`).join('');
+    if (sel && !v.some(x => x.name === sel)) $('avVozNome').insertAdjacentHTML('beforeend', `<option value="${esc(sel)}">${esc(sel)} (não instalada)</option>`);
+    $('avVozNome').value = sel;
+    $('avVozDica').textContent = v.length ? `${v.length} ${v.length > 1 ? 'vozes instaladas' : 'voz instalada'} em português do Brasil. Funciona sem internet.`
+      : 'Nenhuma voz em português do Brasil neste Windows: só a sirene vai tocar. Instale em Configurações do Windows → Hora e idioma → Fala → Adicionar vozes → Português (Brasil) e abra o aplicativo de novo.';
+  }
+  function mostrarSilencio(a) {
+    silenciado = a.silenciado_seg > 0;
+    $('btnSilenciar').textContent = silenciado ? `Silenciado até ${a.silenciado_ate}: ligar de novo` : 'Silenciar por 1 hora';
+  }
+  async function carregarAvisos() {
+    const j = await get('/api/farol/audio'), a = j.data;
+    testeFala = j.teste;
+    $('avSom').checked = a.som; $('avVoz').checked = a.voz; $('avPesagem').checked = a.na_pesagem;
+    $('avVolume').value = a.volume; $('avVelocidade').value = a.velocidade;
+    rotulosAv(); listarVozes(a.voz_nome); mostrarSilencio(a);
+  }
+  ['avVolume', 'avVelocidade'].forEach(i => $(i).addEventListener('input', rotulosAv));
+  if ('speechSynthesis' in window) speechSynthesis.addEventListener('voiceschanged', () => listarVozes());
+  $('btnSalvarAv').addEventListener('click', async () => {
+    const j = await post('/api/farol/audio', formAv());
+    msg('msgAv', j.message, j.success ? 'ok' : 'erro');
+  });
+  $('btnTesteSirene').addEventListener('click', async () => {
+    msg('msgAv', 'Tocando a sirene…', 'ok');
+    const ok = await LEAlarme.testarSirene(formAv());
+    msg('msgAv', ok ? 'Sirene tocada. Se não ouviu, confira o volume do Windows e a caixa de som.' : 'O Windows não liberou o som. Toque no botão de novo.', ok ? 'ok' : 'erro');
+  });
+  $('btnTesteVoz').addEventListener('click', async () => {
+    msg('msgAv', testeFala.join(' '), 'ok');
+    const ok = await LEAlarme.testarVoz(testeFala, formAv());
+    if (!ok) msg('msgAv', LEAlarme.vozes().length ? 'A voz não terminou de falar. Tente outra voz da lista.' : $('avVozDica').textContent, 'erro');
+  });
+  $('btnPararTeste').addEventListener('click', () => LEAlarme.calar());
+  $('btnSilenciar').addEventListener('click', async () => {
+    const j = await post('/api/farol/silenciar', { minutos: silenciado ? 0 : 60 });
+    if (j.success) mostrarSilencio(j.audio);
+  });
+
   // ── Sair ───────────────────────────────────────────────────
   $('btnSair').addEventListener('click', async () => {
     const b = $('btnSair');
@@ -172,6 +222,6 @@
     }
   });
 
-  carregarPc(); carregarDb(); carregarSituacao(); carregarBackups();
+  carregarPc(); carregarDb(); carregarSituacao(); carregarBackups(); carregarAvisos();
   setInterval(() => { if (!document.hidden) carregarSituacao(); }, 5000);
 })();

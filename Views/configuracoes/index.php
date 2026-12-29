@@ -6,17 +6,22 @@ $v = fn(string $f) => @filemtime(__DIR__ . '/' . $f) ?: 0;
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" href="/Views/img/logo.png" />
   <title>LaundryExpedição — Configurações</title>
   <link rel="stylesheet" href="/Views/vendor/fonts/fonts.css" />
   <link rel="stylesheet" href="/Views/configuracoes/configuracoes.css?v=<?= $v('configuracoes.css') ?>" />
 </head>
 <body>
   <header class="topo">
-    <div>
-      <h1>Configurações</h1>
-      <p>Somente para o TI. O operador da expedição não precisa mexer aqui.</p>
+    <div class="topo-esq">
+      <a class="voltar" href="/home" aria-label="Voltar para a expedição"><img src="/Views/img/ic_back.svg" width="16" height="16" alt="" /></a>
+      <div>
+        <h1>Configurações</h1>
+        <p>Somente para o TI. O operador da expedição não precisa mexer aqui.</p>
+      </div>
     </div>
     <div class="topo-acoes">
+      <a class="btn btn-claro" href="/farol">Farol da Expedição</a>
       <a class="btn btn-claro" href="/home">Voltar para a expedição</a>
       <button class="btn btn-escuro" id="btnSair" type="button">Sair do aplicativo</button>
     </div>
@@ -65,6 +70,29 @@ $v = fn(string $f) => @filemtime(__DIR__ . '/' . $f) ?: 0;
       <div class="msg" id="msgDb"></div>
     </section>
 
+    <section class="cartao" id="avisos">
+      <h2>Avisos sonoros do Farol</h2>
+      <p class="sub">Sirene e voz quando uma rota está perto do limite, atrasada ou pendente no fim do expediente. Cada aviso toca uma vez.</p>
+      <div class="campos">
+        <label class="campo largo check"><input type="checkbox" id="avSom" /> Tocar a sirene</label>
+        <label class="campo largo check"><input type="checkbox" id="avVoz" /> Falar a rota e os clientes</label>
+        <label class="campo largo check"><input type="checkbox" id="avPesagem" /> Avisar também com a tela de pesagem aberta</label>
+        <label class="campo"><span>Volume: <output id="avVolTxt"></output></span><input type="range" id="avVolume" min="0" max="100" step="5" /></label>
+        <label class="campo"><span>Velocidade da fala: <output id="avVelTxt"></output></span><input type="range" id="avVelocidade" min="0.7" max="1.4" step="0.05" /></label>
+        <label class="campo largo">Voz<select id="avVozNome"></select><small id="avVozDica"></small></label>
+      </div>
+      <div class="acoes">
+        <button class="btn btn-primario" id="btnSalvarAv" type="button">Salvar</button>
+        <button class="btn btn-claro" id="btnTesteSirene" type="button">Testar sirene</button>
+        <button class="btn btn-claro" id="btnTesteVoz" type="button">Testar voz</button>
+        <button class="btn btn-claro" id="btnPararTeste" type="button">Parar</button>
+      </div>
+      <div class="acoes">
+        <button class="btn btn-claro" id="btnSilenciar" type="button">Silenciar por 1 hora</button>
+      </div>
+      <div class="msg" id="msgAv"></div>
+    </section>
+
     <section class="cartao">
       <h2>Situação</h2>
       <dl class="kv" id="situacao"><dt>Carregando…</dt><dd></dd></dl>
@@ -102,6 +130,7 @@ $v = fn(string $f) => @filemtime(__DIR__ . '/' . $f) ?: 0;
     </section>
   </main>
 
+  <script src="/Views/farol/alarme.js?v=<?= $v('../farol/alarme.js') ?>"></script>
   <script src="/Views/configuracoes/configuracoes.js?v=<?= $v('configuracoes.js') ?>"></script>
 </body>
 </html>

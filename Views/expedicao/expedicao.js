@@ -395,9 +395,9 @@
   //  Modal (sem alert/confirm/prompt)
   // ═════════════════════════════════════════════════════════════
   const ICONES = {
-    alerta: '<svg viewBox="0 0 24 24" fill="none" stroke="#B45309" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
-    info:   '<svg viewBox="0 0 24 24" fill="none" stroke="#15803D" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
-    perigo: '<svg viewBox="0 0 24 24" fill="none" stroke="#DC2626" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>',
+    alerta: '<svg viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
+    info:   '<svg viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+    perigo: '<svg viewBox="0 0 24 24" fill="none" stroke="#dc2626" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>',
     sair:   '<svg viewBox="0 0 24 24" fill="none" stroke="#4B5563" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>',
   };
 
@@ -573,6 +573,19 @@
     ], 'sair', { teclaNao: true });
   }
   $('btnSair').addEventListener('click', sair);
+
+  // ── Farol da Expedição ───────────────────────────────────────
+  // Os avisos (sirene e voz) tocam também aqui, sem nada por cima da pesagem:
+  // só o botão Farol muda (quantos atrasados; durante um aviso, "Parar som").
+  let avisoTocando = false;
+  $('btnFarol').addEventListener('click', () => { if (avisoTocando) window.LEAlarme.parar(); else location.href = '/farol'; });
+  window.LEAlarme?.iniciar('pesagem', a => {
+    avisoTocando = !!a.tocando;
+    $('btnFarol').classList.toggle('tocando', avisoTocando);
+    $('btnFarolTexto').textContent = avisoTocando ? 'Parar som' : 'Farol';
+    $('btnFarolN').textContent = a.atrasados;
+    $('btnFarolN').hidden = avisoTocando || !a.atrasados;
+  });
 
   // Engrenagem: só abre segurando 3 segundos (acesso do TI).
   (function () {

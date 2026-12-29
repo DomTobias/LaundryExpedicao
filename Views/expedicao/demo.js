@@ -117,6 +117,7 @@
       return json(estado());
     }
     if (path === '/api/sync/status') return json(status());
+    if (path === '/api/farol/avisos') return json({ success: true, avisos: [], atrasados: cenario === '1' ? 3 : 0, audio: { som: false, voz: false } });
     if (path === '/api/expedicao/lancar') {
       if (cenario === 'falha') return json({ success: false, message: 'Não salvou.' }, 400);
       for (const r of rotas) {

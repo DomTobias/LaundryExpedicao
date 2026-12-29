@@ -6,6 +6,7 @@
  * RECEBER (pull, a cada sync.pull_seconds):
  *   plantas, operadores, programação ativa (todos os dias da semana) e situação de hoje e de ontem
  *   (expedições válidas de qualquer origem). Troca as cópias locais numa única transação.
+ *   Depois, em transação separada, a cópia da agenda para o Farol (pullFarol).
  *   Se a programação vier vazia e já houver cópia local, mantém a cópia e registra no log.
  *
  * ENVIAR (push, um lançamento por vez, só depois do prazo do Desfazer):
@@ -33,6 +34,10 @@ final class EnvioRecusado extends RuntimeException {}
 
 final class ExpedicaoSync
 {
+    /** Farol: dias de histórico (o mesmo limite do LaundryControl) e intervalo do recebimento completo. */
+    public const FAROL_DIAS = 366;
+    private const FAROL_HISTORICO_SEG = 3600;
+
     private SyncState $state;
     /** @var callable|null  usado nos testes para simular queda logo após o COMMIT no MySQL */
     public $aposCommitCentral = null;
@@ -59,16 +64,17 @@ final class ExpedicaoSync
         $hoje  = date('Y-m-d', $this->agora());
         $ontem = date('Y-m-d', strtotime($hoje . ' -1 day'));
 
-        $plantas    = $this->my->query('SELECT id, codigo, nome, ativo, agenda_inicio FROM planta')->fetchAll();
+        $plantas    = $this->my->query('SELECT id, codigo, nome, ativo, agenda_inicio, minutos_alerta, fim_expediente FROM planta')->fetchAll();
         $operadores = $this->my->query('SELECT id, nome FROM operador')->fetchAll();
         $prog       = $this->my->query('
             SELECT p.id, p.planta_id, p.rota_codigo, p.rota_nome, p.id_cliente,
-                   COALESCE(c.nome, p.cliente_nome) AS cliente_nome, p.dia_semana, p.horario_rota, p.sequencia
+                   COALESCE(c.nome, p.cliente_nome) AS cliente_nome, p.dia_semana, p.horario_rota, p.sequencia,
+                   p.contrato, p.janela_de, p.janela_ate
               FROM exp_rota_programacao p
          LEFT JOIN cliente c ON c.id = p.id_cliente
              WHERE p.ativo = 1')->fetchAll();
         $sit = $this->my->prepare('
-            SELECT a.data, a.programacao_id, e.id, e.data_hora, e.peso_kg, e.registrado_por
+            SELECT a.data, a.programacao_id, e.id, e.data_hora, e.peso_kg, e.registrado_por, e.id_operador, e.observacao
               FROM exp_agenda a
               JOIN exp_expedicao e ON e.agenda_id = a.id AND e.cancelado_em IS NULL
              WHERE a.data IN (:hoje, :ontem)');
@@ -84,8 +90,9 @@ final class ExpedicaoSync
         $this->local->exec('BEGIN IMMEDIATE');
         try {
             $this->local->exec('DELETE FROM planta');
-            $ins = $this->local->prepare('INSERT INTO planta (id, codigo, nome, ativo, agenda_inicio) VALUES (?, ?, ?, ?, ?)');
-            foreach ($plantas as $p) $ins->execute([(int) $p['id'], $p['codigo'], $p['nome'], (int) $p['ativo'], $p['agenda_inicio']]);
+            $ins = $this->local->prepare('INSERT INTO planta (id, codigo, nome, ativo, agenda_inicio, minutos_alerta, fim_expediente) VALUES (?, ?, ?, ?, ?, ?, ?)');
+            foreach ($plantas as $p) $ins->execute([(int) $p['id'], $p['codigo'], $p['nome'], (int) $p['ativo'], $p['agenda_inicio'],
+                                                       (int) $p['minutos_alerta'], $p['fim_expediente']]);
 
             $this->local->exec('DELETE FROM operador');
             $ins = $this->local->prepare('INSERT INTO operador (id, nome) VALUES (?, ?)');
@@ -94,18 +101,20 @@ final class ExpedicaoSync
             if (!$manterProg) {
                 $this->local->exec('DELETE FROM rota_programada');
                 $ins = $this->local->prepare('INSERT INTO rota_programada (id, planta_id, rota_codigo, rota_nome, id_cliente, cliente_nome,
-                                              dia_semana, horario_rota, sequencia) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+                                              dia_semana, horario_rota, sequencia, contrato, janela_de, janela_ate) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
                 foreach ($prog as $r) {
                     $ins->execute([(int) $r['id'], (int) $r['planta_id'], $r['rota_codigo'], $r['rota_nome'],
                                    $r['id_cliente'] === null ? null : (int) $r['id_cliente'], $r['cliente_nome'],
-                                   (int) $r['dia_semana'], $r['horario_rota'], $r['sequencia'] === null ? null : (int) $r['sequencia']]);
+                                   (int) $r['dia_semana'], $r['horario_rota'], $r['sequencia'] === null ? null : (int) $r['sequencia'],
+                                   $r['contrato'], $r['janela_de'], $r['janela_ate']]);
                 }
             }
 
             $this->local->exec('DELETE FROM situacao_dia');
-            $ins = $this->local->prepare('INSERT OR REPLACE INTO situacao_dia (data_agenda, programacao_id, expedicao_id, data_hora, peso_kg, registrado_por)
-                                          VALUES (?, ?, ?, ?, ?, ?)');
-            foreach ($sit as $s) $ins->execute([$s['data'], (int) $s['programacao_id'], (int) $s['id'], $s['data_hora'], (float) $s['peso_kg'], $s['registrado_por']]);
+            $ins = $this->local->prepare('INSERT OR REPLACE INTO situacao_dia (data_agenda, programacao_id, expedicao_id, data_hora, peso_kg, registrado_por, id_operador, observacao)
+                                          VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+            foreach ($sit as $s) $ins->execute([$s['data'], (int) $s['programacao_id'], (int) $s['id'], $s['data_hora'], (float) $s['peso_kg'], $s['registrado_por'],
+                                                  (int) $s['id_operador'], $s['observacao']]);
 
             $kv = ['last_pull_at' => date('Y-m-d H:i:s'), 'servidor_agora' => $relogio, 'local_agora' => date('Y-m-d H:i:s'),
                    'relogio_diferenca_seg' => (string) (strtotime((string) $relogio) - time())];
@@ -116,8 +125,57 @@ final class ExpedicaoSync
             $this->local->exec('ROLLBACK');
             throw $e;
         }
+        // O Farol nunca derruba o recebimento das rotas nem o envio dos lançamentos.
+        try {
+            $this->pullFarol($hoje, $ontem);
+            $this->state->set('farol_erro', '');
+        } catch (Throwable $e) {
+            if (CentralDb::isConnectionError($e)) throw $e;
+            $msg = Regras::corta(AppConfig::redact($e->getMessage()), 300);
+            if ($this->state->get('farol_erro') !== $msg) AppConfig::log('sync.log', 'Farol: histórico não recebido: ' . $msg);
+            $this->state->set('farol_erro', $msg);
+        }
         return ['plantas' => count($plantas), 'operadores' => count($operadores), 'programacao' => count($prog),
                 'situacao' => count($sit), 'programacao_mantida' => $manterProg];
+    }
+
+    /**
+     * Cópia da agenda (exp_agenda + expedição válida) para o Farol. Só SELECT no central.
+     * Hoje e ontem a cada recebimento; o histórico (até 366 dias) na primeira vez, na virada do dia e a cada hora,
+     * porque o administrador pode corrigir ou cancelar expedições antigas no LaundryControl.
+     */
+    private function pullFarol(string $hoje, string $ontem): void
+    {
+        $ultima  = $this->state->get('farol_historico_em');
+        $tudo    = !$ultima || substr($ultima, 0, 10) !== $hoje || $this->agora() - strtotime($ultima) >= self::FAROL_HISTORICO_SEG;
+        $de      = $tudo ? date('Y-m-d', strtotime($hoje . ' -' . self::FAROL_DIAS . ' days')) : $ontem;
+        $st = $this->my->prepare('
+            SELECT a.data, a.programacao_id, a.planta_id, a.id_cliente, a.contrato, COALESCE(c.nome, a.cliente_nome) AS cliente_nome,
+                   a.rota_codigo, a.rota_nome, a.sequencia, a.horario_rota, a.janela_de, a.janela_ate, a.saida_em, a.limite_em,
+                   e.id AS expedicao_id, e.data_hora, e.peso_kg, e.id_operador, e.observacao
+              FROM exp_agenda a
+         LEFT JOIN cliente c       ON c.id = a.id_cliente
+         LEFT JOIN exp_expedicao e ON e.agenda_id = a.id AND e.cancelado_em IS NULL
+             WHERE a.data BETWEEN ? AND ?');
+        $st->execute([$de, $hoje]);
+        $linhas = $st->fetchAll(PDO::FETCH_NUM);
+
+        $this->local->exec('BEGIN IMMEDIATE');
+        try {
+            // No recebimento completo saem também os dias que passaram do limite.
+            $this->local->prepare($tudo ? 'DELETE FROM farol_agenda WHERE ? = ?' : 'DELETE FROM farol_agenda WHERE data BETWEEN ? AND ?')
+                        ->execute($tudo ? [1, 1] : [$de, $hoje]);
+            $ins = $this->local->prepare('INSERT INTO farol_agenda (data, programacao_id, planta_id, id_cliente, contrato, cliente_nome,
+                                              rota_codigo, rota_nome, sequencia, horario_rota, janela_de, janela_ate, saida_em, limite_em,
+                                              expedicao_id, data_hora, peso_kg, id_operador, observacao)
+                                          VALUES (' . implode(', ', array_fill(0, 19, '?')) . ')');
+            foreach ($linhas as $l) $ins->execute($l);
+            if ($tudo) $this->state->set('farol_historico_em', date('Y-m-d H:i:s', $this->agora()));
+            $this->local->exec('COMMIT');
+        } catch (Throwable $e) {
+            $this->local->exec('ROLLBACK');
+            throw $e;
+        }
     }
 
     // ══════════════════════════════════════════════════════════════
@@ -304,7 +362,7 @@ final class ExpedicaoSync
 
     private function expedicaoValida(int $agendaId): ?array
     {
-        $st = $this->my->prepare('SELECT id, data_hora, peso_kg, registrado_por FROM exp_expedicao WHERE agenda_id = ? AND cancelado_em IS NULL');
+        $st = $this->my->prepare('SELECT id, data_hora, peso_kg, registrado_por, id_operador FROM exp_expedicao WHERE agenda_id = ? AND cancelado_em IS NULL');
         $st->execute([$agendaId]);
         return $st->fetch() ?: null;
     }
@@ -336,7 +394,7 @@ final class ExpedicaoSync
                 $this->local->prepare("UPDATE expedicao SET status_envio = 'conflito', mensagem = ? WHERE id = ?")->execute([$msg, $exp['id']]);
                 $this->local->prepare("UPDATE sync_queue SET status = 'conflict', last_error = ?, confirmed_at = ? WHERE id = ?")
                             ->execute([$msg, $this->utc(), $item['id']]);
-                if ($c) $this->situacao($exp, (int) $c['id'], $c['data_hora'], (float) $c['peso_kg'], $c['registrado_por']);
+                if ($c) $this->situacao($exp, (int) $c['id'], $c['data_hora'], (float) $c['peso_kg'], $c['registrado_por'], (int) $c['id_operador']);
                 AppConfig::log('sync.log', "Conflito: $msg [{$exp['uuid']}]");
             } else {
                 $this->local->prepare("UPDATE expedicao SET status_envio = 'enviado', remote_id = ?, enviado_em = ?, mensagem = NULL WHERE id = ?")
@@ -344,7 +402,7 @@ final class ExpedicaoSync
                 $this->local->prepare("UPDATE sync_queue SET status = 'done', confirmed_at = ?, last_error = NULL WHERE id = ?")
                             ->execute([$this->utc(), $item['id']]);
                 $this->situacao($exp, $r['remote_id'], $exp['data_hora'], (float) $exp['peso_kg'],
-                                Regras::registradoPor((string) $exp['computador_nome']));
+                                Regras::registradoPor((string) $exp['computador_nome']), (int) $exp['id_operador']);
                 $this->state->set('last_push_at', date('Y-m-d H:i:s'));
                 AppConfig::log('sync.log', ($r['tipo'] === 'ja_enviado' ? 'Já estava no central: ' : 'Enviado: ')
                     . "{$exp['cliente_nome']} {$exp['peso_kg']} kg → exp_expedicao " . ($r['remote_id'] ?? '?') . " [{$exp['uuid']}]");
@@ -356,11 +414,11 @@ final class ExpedicaoSync
         }
     }
 
-    private function situacao(array $exp, ?int $remoteId, string $dataHora, float $peso, ?string $por): void
+    private function situacao(array $exp, ?int $remoteId, string $dataHora, float $peso, ?string $por, ?int $operador): void
     {
-        $this->local->prepare('INSERT OR REPLACE INTO situacao_dia (data_agenda, programacao_id, expedicao_id, data_hora, peso_kg, registrado_por)
-                               VALUES (?, ?, ?, ?, ?, ?)')
-                    ->execute([$exp['data_agenda'], (int) $exp['programacao_id'], $remoteId, $dataHora, $peso, $por]);
+        $this->local->prepare('INSERT OR REPLACE INTO situacao_dia (data_agenda, programacao_id, expedicao_id, data_hora, peso_kg, registrado_por, id_operador)
+                               VALUES (?, ?, ?, ?, ?, ?, ?)')
+                    ->execute([$exp['data_agenda'], (int) $exp['programacao_id'], $remoteId, $dataHora, $peso, $por, $operador]);
     }
 
     /**

@@ -531,5 +531,36 @@ ExpedicaoSync::reativar($db, 60);
 check('"Tentar sincronizar novamente" não adianta a rota de amanhã', v($db, 'SELECT next_attempt_at FROM sync_queue') >= $meia);
 check('desfazer apaga', (new Lancamentos($db, $real))->desfazer($l['lancamento']['uuid'])['success'] === true && (int) v($db, 'SELECT COUNT(*) FROM sync_queue') === 0);
 
+echo "\nFarol: cópia da agenda e das expedições do central\n";
+require_once __DIR__ . '/../Services/Expedicao/Farol.php';
+limparCentral($admin); semear($admin);
+$admin->exec("UPDATE planta SET minutos_alerta = 45, fim_expediente = '17:30:00'");
+$ag = strtotime("$D 09:30:00"); $velho = date('Y-m-d', strtotime("$D -20 days")); $antigo = date('Y-m-d', strtotime("$D -400 days"));
+$dia = $admin->prepare("INSERT INTO exp_agenda (data, programacao_id, planta_id, id_cliente, contrato, cliente_nome, rota_codigo, rota_nome, sequencia, horario_rota, janela_de, janela_ate, saida_em, limite_em)
+                        SELECT ?, id, planta_id, id_cliente, contrato, cliente_nome, rota_codigo, rota_nome, sequencia, horario_rota, janela_de, janela_ate, CONCAT(?, ' 07:30:00'), CONCAT(?, ' 10:00:00') FROM exp_rota_programacao WHERE id = 1");
+foreach ([$velho, $antigo, $D] as $x) $dia->execute([$x, $x, $x]);
+$aid = (int) v($admin, 'SELECT id FROM exp_agenda WHERE data = ?', [$velho]); $aHoje = (int) v($admin, 'SELECT id FROM exp_agenda WHERE data = ?', [$D]);
+$exp = $admin->prepare('INSERT INTO exp_expedicao (agenda_id, data_hora, id_operador, peso_kg, registrado_por) VALUES (?, ?, 2, 33.25, ?)');
+$exp->execute([$aid, "$velho 09:00:00", 'web']); $exp->execute([$aHoje, "$D 09:10:00", 'web']);
+$antes = v($admin, "SELECT CONCAT((SELECT COUNT(*) FROM exp_agenda), '/', (SELECT COUNT(*) FROM exp_alerta), '/', (SELECT COUNT(*) FROM exp_expedicao))");
+$db = computador($my, $ag);
+$f = new Farol($db, $ag);
+check('configuração da planta recebida', v($db, "SELECT minutos_alerta || ' ' || fim_expediente FROM planta") === '45 17:30:00');
+check('histórico: 366 dias, sem o de 400', v($db, 'SELECT MIN(data) FROM farol_agenda') === $velho);
+$p = array_values(array_filter($f->painel($D, null)['linhas'], fn($x) => $x['expedido_em'] !== null));
+check('expedição feita no LaundryControl aparece com operador', count($p) === 1 && $p[0]['operador'] === 'MARIA' && $p[0]['peso_kg'] === 33.25, json_encode($p));
+check('o Farol não grava nada no central', $antes === v($admin, "SELECT CONCAT((SELECT COUNT(*) FROM exp_agenda), '/', (SELECT COUNT(*) FROM exp_alerta), '/', (SELECT COUNT(*) FROM exp_expedicao))"));
+$admin->exec("UPDATE exp_expedicao SET cancelado_em = NOW(), cancelado_por = 'x' WHERE agenda_id = $aHoje");
+$admin->exec("UPDATE exp_expedicao SET peso_kg = 40 WHERE agenda_id = $aid");
+(new ExpedicaoSync($db, $my(), $ag + 60))->pull();
+check('cancelamento no central: cliente volta a pendente', (new Farol($db, $ag + 60))->painel($D, null)['kpis']['expedidos'] === 0);
+check('dia antigo só é relido de hora em hora', (float) v($db, 'SELECT peso_kg FROM farol_agenda WHERE data = ?', [$velho]) === 33.25);
+(new ExpedicaoSync($db, $my(), $ag + 3700))->pull();
+check('uma hora depois, a correção chega', (float) v($db, 'SELECT peso_kg FROM farol_agenda WHERE data = ?', [$velho]) === 40.0);
+$db->exec('ALTER TABLE farol_agenda RENAME TO fora');
+$r = (new ExpedicaoSync($db, $my(), $ag + 3800))->pull();
+check('falha no Farol não impede receber as rotas nem lançar', ($r['programacao'] ?? 0) === 35 && v($db, "SELECT v FROM sync_state WHERE k = 'farol_erro'") !== ''
+    && (new Lancamentos($db, $ag + 3800))->lancar(1 + 5 * ((int) date('N', $ag) - 1), $D, '9')['success'] === true, json_encode($r));
+
 limparCentral($admin);
 done();

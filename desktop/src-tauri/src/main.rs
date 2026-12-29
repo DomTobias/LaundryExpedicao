@@ -516,6 +516,9 @@ fn main() {
                 .inner_size(1366.0, 820.0)
                 .min_inner_size(1024.0, 680.0)
                 .fullscreen(true)
+                // Libera a sirene e a voz do Farol sem exigir um toque. A segunda opção repete o padrão do Tauri,
+                // que deixa de valer quando este método é usado.
+                .additional_browser_args("--autoplay-policy=no-user-gesture-required --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection")
                 .on_navigation(move |u| is_allowed_nav(u, &nav))
                 .build()?;
 
