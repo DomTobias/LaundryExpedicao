@@ -163,15 +163,15 @@ padrão do Windows: para sair na TV, escolha a TV no ícone de volume da barra d
 
 Para ouvir sem mexer em dados reais: `desktop\dist\Teste-de-som\Testar som.cmd` (gerado pelo build) abre com uma rota de teste.
 
-### Sirene e voz
+### Alerta e voz
 
-Cada rota gera um aviso quando fica perto do limite, atrasa ou segue pendente no fim do expediente: sirene, pausa, voz
+Cada rota gera um aviso quando fica perto do limite, atrasa ou segue pendente no fim do expediente: um toque suave, a voz
 ("Atenção! Rota 05. Clientes: …") e só então o próximo da fila. Cada aviso toca **uma vez**, mesmo com duas telas ou depois de
 reabrir; aviso com mais de 30 minutos aparece no painel, mas não toca. Cliente expedido enquanto o aviso esperava não é falado.
 
 - **Parar:** botão **Parar som**, no Farol e na pesagem. **Silenciar:** botão *Som ligado* → 15, 30 ou 60 minutos.
-- **Configurar:** Configurações → *Avisos sonoros do Farol* (sirene, voz, volume, velocidade, voz usada, testes).
-- **Voz:** usa as vozes em português do Brasil instaladas no Windows (Maria, Daniel), sem internet. Sem nenhuma, só a sirene toca:
+- **Configurar:** Configurações → *Avisos sonoros do Farol* (alerta, voz, volume, velocidade, voz usada, testes).
+- **Voz:** usa as vozes em português do Brasil instaladas no Windows (Maria, Daniel), sem internet. Sem nenhuma, só o alerta toca:
   instale em Configurações do Windows → Hora e idioma → Fala → Adicionar vozes. O volume do Windows também precisa estar ligado.
 
 ## Dados no computador

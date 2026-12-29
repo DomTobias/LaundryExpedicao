@@ -575,7 +575,7 @@
   $('btnSair').addEventListener('click', sair);
 
   // ── Farol da Expedição ───────────────────────────────────────
-  // Os avisos (sirene e voz) tocam também aqui, sem nada por cima da pesagem:
+  // Os avisos (alerta e voz) tocam também aqui, sem nada por cima da pesagem:
   // só o botão Farol muda (quantos atrasados; durante um aviso, "Parar som").
   let avisoTocando = false;
   $('btnFarol').addEventListener('click', () => { if (avisoTocando) window.LEAlarme.parar(); else abrirFarol(); });

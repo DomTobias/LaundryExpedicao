@@ -1,13 +1,13 @@
 // ════════════════════════════════════════════════════════════════
-//  Avisos do Farol da Expedição: sirene, voz e fila (tudo local, sem internet).
+//  Avisos do Farol da Expedição: alerta, voz e fila (tudo local, sem internet).
 //
 //  Fila, um aviso por vez:
 //    1. /api/farol/avisos diz o que espera (um aviso por rota e situação)
 //    2. antes de tocar, /api/farol/anunciar RESERVA o aviso no banco local: outra tela não repete,
 //       e o texto vem com a situação daquele instante (cliente já expedido não é falado)
-//    3. sirene → espera acabar → "Atenção!" → rota → clientes → situação → próximo aviso
+//    3. alerta → espera acabar → "Atenção!" → rota → clientes → situação → próximo aviso
 //
-//  Sirene: gerada com WebAudio (nenhum arquivo). Voz: SpeechSynthesis com as vozes do Windows;
+//  Alerta: gerado com WebAudio (nenhum arquivo). Voz: SpeechSynthesis com as vozes do Windows;
 //  só vozes instaladas (localService), para funcionar sem internet.
 //  Duas telas (pesagem + Farol na TV): só o Farol toca. As janelas conversam por BroadcastChannel;
 //  a pesagem mostra o que está tocando e o "Parar som" dela para o som da TV.
@@ -17,6 +17,7 @@
   'use strict';
   const CONSULTA_MS = 10000;
   const PAUSA_MS = 1200;               // silêncio entre dois avisos
+  const RITMO = 1.3;                   // as vozes do Windows são lentas: 1,00× na tela já é 30% mais rápido
 
   let ctx = null, mestre = null;       // saída de áudio
   let audio = { som: false, voz: false, na_pesagem: true, volume: 80, velocidade: 1, voz_nome: '', silenciado_seg: 0 };
@@ -55,34 +56,27 @@
   }
   const bloqueado = () => (audio.som || audio.voz) && (!ctx || ctx.state !== 'running');
 
-  // ── Sirene ───────────────────────────────────────────────────
-  // A mesma assinatura (três notas) abre todo aviso do Farol; o que vem depois diz a gravidade.
-  const ASSINATURA = [659, 880, 1175];
-  const SIRENES = { atrasado: { ciclos: 3, de: 620, ate: 1320, ciclo: 1.1 }, proximo: { ciclos: 2, de: 700, ate: 990, ciclo: .8 }, pendente_fim: { ciclos: 2, de: 990, ate: 560, ciclo: .9 } };
+  // ── Alerta ───────────────────────────────────────────────────
+  // Toque de sino suave, como em aeroporto e hospital: notas puras que se apagam devagar.
+  // Duas notas descendo = perto do limite; três = atrasado; duas subindo = pendente no fim do expediente.
+  const TOQUES = { proximo: [784, 659], atrasado: [659, 784, 523], pendente_fim: [523, 659] };
+  const PARCIAIS = [[1, .5, 1.5], [2, .1, .8], [3, .03, .4]];      // múltiplo da nota, força, duração em segundos
 
-  async function sirene(tipo, volume = audio.volume) {
-    const c = preparar(), s = SIRENES[tipo] || SIRENES.atrasado, t0 = c.currentTime + .05;
+  async function alerta(tipo, volume = audio.volume) {
+    const c = preparar(), notas = TOQUES[tipo] || TOQUES.proximo, t0 = c.currentTime + .05;
     if (c.state !== 'running') return false;
     mestre.gain.cancelScheduledValues(0);
     mestre.gain.value = Math.pow(volume / 100, 1.5);
-    const fonte = (onda, ganho, ini, fim) => {
-      const o = c.createOscillator(), g = c.createGain();
-      o.type = onda; o.connect(g); g.connect(mestre);
-      g.gain.setValueAtTime(0, ini); g.gain.linearRampToValueAtTime(ganho, ini + .02);
-      g.gain.setValueAtTime(ganho, fim - .05); g.gain.linearRampToValueAtTime(0, fim);
-      o.start(ini); o.stop(fim);
-      return o;
-    };
-    ASSINATURA.forEach((f, i) => { fonte('triangle', .9, t0 + i * .16, t0 + i * .16 + .15).frequency.value = f; });
-    const ini = t0 + .6, fim = ini + s.ciclos * s.ciclo;
-    for (const [onda, ganho, mult] of [['sawtooth', .35, 1], ['square', .18, 1.005]]) {   // duas vozes: fura o ruído da lavanderia
-      const f = fonte(onda, ganho, ini, fim).frequency;
-      f.setValueAtTime(s.de * mult, ini);
-      for (let i = 0; i < s.ciclos; i++) {
-        f.linearRampToValueAtTime(s.ate * mult, ini + (i + .5) * s.ciclo);
-        f.linearRampToValueAtTime(s.de * mult, ini + (i + 1) * s.ciclo);
-      }
-    }
+    let fim = t0;
+    notas.forEach((nota, n) => PARCIAIS.forEach(([mult, forca, dura]) => {
+      const o = c.createOscillator(), g = c.createGain(), ini = t0 + n * .5;
+      o.type = 'sine'; o.frequency.value = nota * mult; o.connect(g); g.connect(mestre);
+      g.gain.setValueAtTime(.0001, ini);
+      g.gain.exponentialRampToValueAtTime(forca, ini + .025);        // entrada macia, sem estalo
+      g.gain.exponentialRampToValueAtTime(.0001, ini + dura);
+      o.start(ini); o.stop(ini + dura);
+      fim = Math.max(fim, ini + dura);
+    }));
     const minha = ordem, ate = Date.now() + (fim - c.currentTime) * 1000 + 150;
     while (Date.now() < ate && minha === ordem) await dormir(60);
     return true;
@@ -97,7 +91,7 @@
   function frase(texto, o) {
     return new Promise(res => {
       const u = new SpeechSynthesisUtterance(texto);
-      u.voice = vozEscolhida(o.voz_nome); u.lang = 'pt-BR'; u.rate = o.velocidade; u.volume = o.volume / 100;
+      u.voice = vozEscolhida(o.voz_nome); u.lang = 'pt-BR'; u.rate = o.velocidade * RITMO; u.volume = o.volume / 100;
       // Se o Windows não avisar que terminou, a fila não pode ficar presa.
       const t = setTimeout(() => { speechSynthesis.cancel(); res(false); }, 6000 + texto.length * 220);
       const fim = ok => () => { clearTimeout(t); res(ok); };
@@ -106,12 +100,9 @@
       speechSynthesis.speak(u);
     });
   }
+  // Tudo numa fala só: frase por frase, o Windows para entre uma e outra e a voz parece travada.
   async function falar(frases, o = audio) {
-    if (!vozEscolhida(o.voz_nome)) return false;
-    const minha = ordem;
-    let ok = true;
-    for (const f of frases) { if (minha !== ordem) return ok; ok = await frase(f, o) && ok; }
-    return ok;
+    return vozEscolhida(o.voz_nome) ? frase(frases.join(' '), o) : false;
   }
 
   // ── Fila ─────────────────────────────────────────────────────
@@ -133,7 +124,7 @@
       for (const a of lista) {
         const minha = ordem;
         tocando = a; avisar();
-        if (audio.som) await sirene(a.tipo);
+        if (audio.som) await alerta(a.tipo);
         if (audio.voz && minha === ordem) await falar(a.fala);
         tocando = null; avisar();
         if (minha === ordem) await dormir(PAUSA_MS);
@@ -194,7 +185,7 @@
     /** As configurações mudaram: a outra janela lê de novo. */
     mudou() { recado({ mudou: true }); },
     consultar, vozes, vozEscolhida,
-    async testarSirene(o) { preparar(); await dormir(80); calar(); return sirene('atrasado', o.volume); },
+    async testarAlerta(o) { preparar(); await dormir(80); calar(); return alerta('atrasado', o.volume); },
     async testarVoz(frases, o) { preparar(); calar(); return falar(frases, o); },
     calar,
   };

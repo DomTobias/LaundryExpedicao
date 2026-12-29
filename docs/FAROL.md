@@ -21,7 +21,7 @@ O central **não mudou**. No SQLite, a migração `0002_farol.php` (com backup a
 
 ## Avisos
 A tela consulta `/api/farol/avisos` a cada 10 s e só toca depois de reservar o aviso em `/api/farol/anunciar` (reserva atômica).
-A sirene é gerada por Web Audio e a voz por SpeechSynthesis, apenas com vozes locais pt-BR.
+O alerta (toque de sino) é gerado por Web Audio e a voz por SpeechSynthesis, apenas com vozes locais pt-BR.
 O WebView2 abre com `--autoplay-policy=no-user-gesture-required`; se ainda assim bloquear, a tela pede um toque.
 
 ## Duas telas (1.2.0)

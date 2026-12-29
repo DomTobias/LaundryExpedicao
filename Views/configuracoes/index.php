@@ -79,9 +79,9 @@ $v = fn(string $f) => @filemtime(__DIR__ . '/' . $f) ?: 0;
 
     <section class="cartao" id="avisos">
       <h2>Avisos sonoros do Farol</h2>
-      <p class="sub">Sirene e voz quando uma rota está perto do limite, atrasada ou pendente no fim do expediente. Cada aviso toca uma vez.</p>
+      <p class="sub">Um alerta suave e a voz tocam quando uma rota está perto do limite, atrasada ou pendente no fim do expediente. Cada aviso toca uma vez.</p>
       <div class="campos">
-        <label class="campo largo check"><input type="checkbox" id="avSom" /> Tocar a sirene</label>
+        <label class="campo largo check"><input type="checkbox" id="avSom" /> Tocar o alerta</label>
         <label class="campo largo check"><input type="checkbox" id="avVoz" /> Falar a rota e os clientes</label>
         <label class="campo largo check"><input type="checkbox" id="avPesagem" /> Avisar também com a tela de pesagem aberta</label>
         <label class="campo"><span>Volume: <output id="avVolTxt"></output></span><input type="range" id="avVolume" min="0" max="100" step="5" /></label>
@@ -90,7 +90,7 @@ $v = fn(string $f) => @filemtime(__DIR__ . '/' . $f) ?: 0;
       </div>
       <div class="acoes">
         <button class="btn btn-primario" id="btnSalvarAv" type="button">Salvar</button>
-        <button class="btn btn-claro" id="btnTesteSirene" type="button">Testar sirene</button>
+        <button class="btn btn-claro" id="btnTesteSirene" type="button">Testar alerta</button>
         <button class="btn btn-claro" id="btnTesteVoz" type="button">Testar voz</button>
         <button class="btn btn-claro" id="btnPararTeste" type="button">Parar</button>
       </div>

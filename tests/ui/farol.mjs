@@ -67,14 +67,14 @@ try {
   await espera(400); await foto('24-farol-aviso', 1366, 768);
 
   console.log('\nFila: sirene, espera, voz, próximo');
-  check('os dois avisos tocam e a faixa some', await ate(`JSON.parse(sessionStorage.getItem('log')||'[]').filter(x => x[1] === 'fim').length === 8 && document.querySelector('#faixa').hidden`, 25000));
+  check('os dois avisos tocam e a faixa some', await ate(`JSON.parse(sessionStorage.getItem('log')||'[]').filter(x => x[1] === 'fim').length === 2 && document.querySelector('#faixa').hidden`, 25000));
   let l = await log();
   const falas = l.filter(x => x[1] === 'fala').map(x => x[2]);
-  check('ordem falada: Atenção, código da rota, clientes, situação', falas[0] === 'Atenção!' && falas[1] === 'Rota 05.' && falas[2] === 'Clientes: H M C, São Benedito e Hospital Regional.' && /^Limite das .+ ultrapassado\.$/.test(falas[3]) && falas[5] === 'Rota 1 9 6 1 0 2 2, hospital Centro T1.' && /^Clientes: Hemocentro, hospital Femina e hospital São Mateus\.$/.test(falas[6]) && /^Faltam \d+ minutos/.test(falas[7]), JSON.stringify(falas));
+  check('uma fala contínua por aviso: Atenção, rota, clientes, situação', falas.length === 2 && /^Atenção! Rota 05\. Clientes: H M C, São Benedito e Hospital Regional\. Limite das .+ ultrapassado\.$/.test(falas[0]) && /^Atenção! Rota 19 61 0 22, hospital Centro T1\. Clientes: Hemocentro, hospital Femina e hospital São Mateus\. Faltam \d+ minutos/.test(falas[1]), JSON.stringify(falas));
   const f1 = l.find(x => x[1] === 'fala')[0], fimSir = Math.max(...l.filter(x => x[1] === 'sireneFim' && x[0] < f1).map(x => x[2]));
   const dur = (fimSir - l[0][0]) / 1000;
-  check(`sirene dura ${dur.toFixed(1)} s e a voz só começa depois`, dur > 2 && dur < 6 && f1 >= fimSir - 30, `voz ${f1 - fimSir} ms`);
-  const fimA = l.filter(x => x[1] === 'fim')[3][0], sir2 = l.find(x => x[1] === 'sirene' && x[0] > fimA);
+  check(`alerta dura ${dur.toFixed(1)} s e a voz só começa depois`, dur > 1.5 && dur < 4 && f1 >= fimSir - 30, `voz ${f1 - fimSir} ms`);
+  const fimA = l.filter(x => x[1] === 'fim')[0][0], sir2 = l.find(x => x[1] === 'sirene' && x[0] > fimA);
   check('o segundo aviso espera o primeiro acabar', !!sir2 && sir2[0] - fimA >= 1000, String(sir2 && sir2[0] - fimA));
   check('nunca duas vozes juntas', await js('window.__juntas') === 0);
   await espera(11000);
@@ -176,9 +176,9 @@ try {
   await js(`(() => { document.querySelector('#avVolume').value = 35; document.querySelector('#avVelocidade').value = 1.2; document.querySelector('#avPesagem').checked = false; document.querySelector('#btnSalvarAv').click(); })()`);
   check('salva volume, velocidade e tela de pesagem', await ate(`document.querySelector('#msgAv').textContent === 'Avisos sonoros salvos.'`) && await js(`fetch('/api/farol/audio').then(r => r.json()).then(j => j.data.volume === 35 && j.data.velocidade === 1.2 && j.data.na_pesagem === false && j.data.som && j.data.voz)`));
   await js(`document.querySelector('#avisos').scrollIntoView()`); await espera(100);
-  await toque('#btnTesteSirene'); check('testar sirene', await ate(`document.querySelector('#msgAv').textContent.startsWith('Sirene tocada')`));
+  await toque('#btnTesteSirene'); check('testar alerta', await ate(`document.querySelector('#msgAv').textContent.startsWith('Alerta tocado')`));
   const a0 = (await log()).length; await toque('#btnTesteVoz'); await espera(1200);
-  check('testar voz usa uma rota real', (await log()).slice(a0).some(x => x[1] === 'fala' && x[2].startsWith('Rota 05')), JSON.stringify((await log()).slice(a0)));
+  check('testar voz usa uma rota real', (await log()).slice(a0).some(x => x[1] === 'fala' && x[2].includes('Rota 05')), JSON.stringify((await log()).slice(a0)));
   await js(`window.__semVoz = true; speechSynthesis.dispatchEvent(new Event('voiceschanged'))`);
   check('sem voz pt-BR: explica como instalar', await js(`document.querySelector('#avVozDica').textContent.includes('Adicionar vozes')`));
   check('valores inválidos recusados', (await js(`fetch('/api/farol/audio', { method: 'POST', body: '{"volume":300,"velocidade":1}' }).then(r => r.status)`)) === 422 && (await js(`fetch('/api/farol/painel?data=2026-13-40').then(r => r.status)`)) === 422);

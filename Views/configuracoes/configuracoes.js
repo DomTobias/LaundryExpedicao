@@ -180,7 +180,7 @@
     if (sel && !v.some(x => x.name === sel)) $('avVozNome').insertAdjacentHTML('beforeend', `<option value="${esc(sel)}">${esc(sel)} (não instalada)</option>`);
     $('avVozNome').value = sel;
     $('avVozDica').textContent = v.length ? `${v.length} ${v.length > 1 ? 'vozes instaladas' : 'voz instalada'} em português do Brasil. Funciona sem internet.`
-      : 'Nenhuma voz em português do Brasil neste Windows: só a sirene vai tocar. Instale em Configurações do Windows → Hora e idioma → Fala → Adicionar vozes → Português (Brasil) e abra o aplicativo de novo.';
+      : 'Nenhuma voz em português do Brasil neste Windows: só o alerta vai tocar. Instale em Configurações do Windows → Hora e idioma → Fala → Adicionar vozes → Português (Brasil) e abra o aplicativo de novo.';
   }
   function mostrarSilencio(a) {
     silenciado = a.silenciado_seg > 0;
@@ -201,9 +201,9 @@
     if (j.success) LEAlarme.mudou();
   });
   $('btnTesteSirene').addEventListener('click', async () => {
-    msg('msgAv', 'Tocando a sirene…', 'ok');
-    const ok = await LEAlarme.testarSirene(formAv());
-    msg('msgAv', ok ? 'Sirene tocada. Se não ouviu, confira o volume do Windows e a caixa de som.' : 'O Windows não liberou o som. Toque no botão de novo.', ok ? 'ok' : 'erro');
+    msg('msgAv', 'Tocando o alerta…', 'ok');
+    const ok = await LEAlarme.testarAlerta(formAv());
+    msg('msgAv', ok ? 'Alerta tocado. Se não ouviu, confira o volume do Windows e a caixa de som.' : 'O Windows não liberou o som. Toque no botão de novo.', ok ? 'ok' : 'erro');
   });
   $('btnTesteVoz').addEventListener('click', async () => {
     msg('msgAv', testeFala.join(' '), 'ok');

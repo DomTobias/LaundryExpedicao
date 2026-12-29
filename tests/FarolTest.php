@@ -70,7 +70,7 @@ $n = (new Farol($db, $t("$A 01:10:00")))->avisos(1)['avisos'];
 check('madrugada: rota noturna de ontem atrasada é anunciada', count($n) === 1 && $n[0]['tipo'] === 'atrasado' && $n[0]['data'] === $D && $n[0]['clientes'] === ['CL. NOTURNA'], json_encode($n, JSON_UNESCAPED_UNICODE));
 $tarde = (new Farol($db, $t("$A 10:50:00")))->avisos(1);
 check('aberto 50 minutos depois: aparece no painel, mas não toca', $tarde['avisos'] === [] && $tarde['atrasados'] === 3, json_encode($tarde, JSON_UNESCAPED_UNICODE));
-check('código comprido número por número', Farol::pronunciaCodigo('1961011') === '1 9 6 1 0 1 1' && Farol::pronunciaCodigo('05') === '05');
+check('código comprido de dois em dois', Farol::pronunciaCodigo('1961022') === '19 61 0 22' && Farol::pronunciaCodigo('1962001') === '19 62 0 0 1' && Farol::pronunciaCodigo('1234') === '12 34' && Farol::pronunciaCodigo('05') === '05');
 check('abreviações e siglas', Farol::pronuncia('HP. FEMINA') === 'hospital Femina' && Farol::pronuncia('CL CBA T1') === 'clínica C B A T1' && Farol::pronuncia('HMC') === 'H M C', Farol::pronuncia('CL CBA T1'));
 $m = Farol::fala(['tipo' => 'proximo', 'rota_codigo' => '7', 'rota_nome' => '', 'clientes' => array_map(fn($i) => "CLIENTE $i", range(1, 12)), 'limite' => '10:30', 'minutos' => 1]);
 check('rota com 12 clientes: 8 nomes e "mais 4 clientes"', str_ends_with($m[2], 'Cliente 8 e mais 4 clientes.') && $m[3] === 'Falta 1 minuto para o limite das 10 e 30.', json_encode($m, JSON_UNESCAPED_UNICODE));

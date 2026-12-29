@@ -373,10 +373,13 @@ final class Farol
         return $n ? implode(', ', $n) . $e . $ultimo : (string) $ultimo;
     }
 
-    /** Código comprido é falado número por número ("1 9 6 1 0 1 1"); curto, como está ("05"). */
+    /** Código comprido é falado de dois em dois, como telefone (1961022 → "19 61 0 22"); curto, como está ("05"). */
     public static function pronunciaCodigo(string $c): string
     {
-        return preg_match('/^\d{4,}$/', $c) ? implode(' ', str_split($c)) : $c;
+        if (!preg_match('/^\d{4,}$/', $c)) return $c;
+        $p = str_split($c, 2);
+        if (strlen(end($p)) === 1) { $u = array_pop($p); $p[] = array_pop($p) . $u; }
+        return implode(' ', array_map(fn($x) => preg_replace('/0(?=\d)/A', '0 ', $x), $p));
     }
 
     /** Ajuda a voz com as abreviações da planilha: HP = hospital, CL = clínica; sigla que não se lê como palavra é soletrada (HMC, CBA). */
